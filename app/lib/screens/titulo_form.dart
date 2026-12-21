@@ -1,0 +1,236 @@
+// Os campos de um título (tipo, como rende, taxa, vencimento, banco, nome e meta), usados ao criar e ao editar.
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../format.dart';
+import '../model.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+/// O que a pessoa preencheu de um título.
+class TituloDraft {
+  String produto = 'cdb';
+  String indexador = 'cdi';
+  final taxa = TextEditingController(text: '100');
+  final banco = TextEditingController();
+  final nome = TextEditingController();
+  String? vencimento;
+  int? metaId;
+  bool nomeEditado = false;
+
+  TituloDraft();
+
+  factory TituloDraft.of(Titulo t) {
+    final d = TituloDraft()
+      ..produto = t.produto
+      ..indexador = t.indexador
+      ..vencimento = t.vencimento
+      ..metaId = t.metaId
+      ..nomeEditado = true;
+    d.taxa.text = t.taxa == null ? '' : t.taxa!.toStringAsFixed(t.taxa == t.taxa!.roundToDouble() ? 0 : 2).replaceAll('.', ',');
+    d.banco.text = t.instituicao ?? '';
+    d.nome.text = t.nome;
+    return d;
+  }
+
+  bool get tesouro => produto.startsWith('tesouro_');
+  bool get precisaTaxa => indexador != 'poupanca' && indexador != 'selic';
+  bool get precisaVencimento => produto != 'poupanca';
+
+  String get taxaLabel => switch (indexador) {
+        'cdi' => 'Quantos % do CDI?',
+        'pre' => 'Taxa fixa (% ao ano)',
+        'ipca' => 'IPCA + quantos % ao ano?',
+        _ => 'Taxa',
+      };
+
+  String get taxaHelper => switch (indexador) {
+        'cdi' => 'Ex.: 110 para 110% do CDI. Está no comprovante da aplicação.',
+        'pre' => 'Ex.: 12,5 para 12,5% ao ano.',
+        'ipca' => 'Ex.: 6,2 para IPCA + 6,2%.',
+        _ => '',
+      };
+
+  /// Nome sugerido: "CDB Banco Azul 2030", "Tesouro IPCA+ 2035".
+  String sugestao() {
+    final ano = vencimento?.substring(0, 4) ?? '';
+    final b = banco.text.trim();
+    return [produtos[produto] ?? '', if (!tesouro && b.isNotEmpty) b, ano].where((x) => x.isNotEmpty).join(' ');
+  }
+
+  /// Confere os campos; devolve a mensagem do primeiro problema, ou null se está tudo certo.
+  String? erro() {
+    if (precisaTaxa) {
+      final t = parseRate(taxa.text);
+      if (t == null) return 'Preencha a taxa do título.';
+      if (indexador == 'cdi' && (t < 1 || t > 300)) return 'A taxa em % do CDI costuma ficar entre 80 e 150.';
+      if (indexador == 'pre' && (t <= 0 || t > 60)) return 'Confira a taxa ao ano.';
+      if (indexador == 'ipca' && (t < -5 || t > 30)) return 'Confira a taxa acima do IPCA.';
+    }
+    if (precisaVencimento && vencimento == null) return 'Escolha a data de vencimento.';
+    if ((nome.text.trim().isEmpty ? sugestao() : nome.text.trim()).isEmpty) return 'Dê um nome ao título.';
+    if (produto == 'cdb' || produto == 'lci_lca') {
+      if (banco.text.trim().isEmpty) return 'Diga o banco: é ele que conta para a garantia do FGC.';
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => {
+        'nome': (nome.text.trim().isEmpty ? sugestao() : nome.text.trim()),
+        'produto': produto,
+        'indexador': indexador,
+        'taxa': precisaTaxa ? parseRate(taxa.text) : (indexador == 'selic' ? 0 : null),
+        'instituicao': banco.text.trim().isEmpty ? null : banco.text.trim(),
+        'vencimento': precisaVencimento ? vencimento : null,
+        'meta_id': metaId,
+      };
+
+  void dispose() {
+    taxa.dispose();
+    banco.dispose();
+    nome.dispose();
+  }
+}
+
+class TituloForm extends StatefulWidget {
+  final TituloDraft draft;
+  final List<Meta> metas;
+  final String hoje;
+  /// Avisa a tela de fora a cada mudança (a prévia da renda depende da taxa e do tipo).
+  final VoidCallback? onChanged;
+  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.onChanged});
+  @override
+  State<TituloForm> createState() => _TituloFormState();
+}
+
+class _TituloFormState extends State<TituloForm> {
+  TituloDraft get d => widget.draft;
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    widget.onChanged?.call();
+  }
+
+  void _produto(String p) => setState(() {
+        d.produto = p;
+        final ok = indexadoresDe[p]!;
+        if (!ok.contains(d.indexador)) {
+          d.indexador = ok.first;
+          d.taxa.text = d.indexador == 'cdi' ? '100' : '';
+        }
+        _nome();
+      });
+
+  void _nome() {
+    if (!d.nomeEditado) d.nome.text = d.sugestao();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final idx = indexadoresDe[d.produto]!;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Text('Que tipo de título?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final e in produtos.entries)
+          ChoiceChip(
+            label: Text(e.value),
+            selected: d.produto == e.key,
+            onSelected: (_) => _produto(e.key),
+            selectedColor: P.marinho,
+            labelStyle: TextStyle(fontSize: 17, color: d.produto == e.key ? Colors.white : P.tinta, fontWeight: FontWeight.w600),
+            showCheckmark: false,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+          ),
+      ]),
+      if (idx.length > 1) ...[
+        const SizedBox(height: 18),
+        const Text('Como ele rende?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        SegmentedButton<String>(
+          segments: [
+            for (final i in idx) ButtonSegment(value: i, label: Text(i == 'cdi' ? '% do CDI' : (i == 'pre' ? 'Fixa' : 'IPCA +'), style: const TextStyle(fontSize: 17))),
+          ],
+          selected: {d.indexador},
+          showSelectedIcon: false,
+          onSelectionChanged: (v) => setState(() {
+            d.indexador = v.first;
+            d.taxa.text = d.indexador == 'cdi' ? '100' : '';
+          }),
+        ),
+      ],
+      if (d.precisaTaxa) ...[
+        const SizedBox(height: 18),
+        TextField(
+          controller: d.taxa,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,-]')), LengthLimitingTextInputFormatter(7)],
+          style: const TextStyle(fontSize: 20),
+          decoration: InputDecoration(labelText: d.taxaLabel, suffixText: d.indexador == 'cdi' ? '% do CDI' : '% ao ano', helperText: d.taxaHelper, helperMaxLines: 2),
+          onChanged: (_) => setState(() {}),
+        ),
+      ],
+      if (d.indexador == 'selic')
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Text('O Tesouro Selic rende a taxa Selic do dia, que o app busca sozinho no Banco Central.', style: TextStyle(fontSize: 16, color: P.apagado)),
+        ),
+      if (d.indexador == 'poupanca')
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Text('A poupança rende 0,5% ao mês (ou 70% da Selic, quando ela está em 8,5% ou menos) e não paga imposto.',
+              style: TextStyle(fontSize: 16, color: P.apagado)),
+        ),
+      if (d.precisaVencimento) ...[
+        const SizedBox(height: 18),
+        DateField(
+          label: 'Vence em',
+          typed: true,
+          value: d.vencimento,
+          first: '2000-01-01',
+          last: '2090-12-31',
+          onChanged: (v) => setState(() {
+            d.vencimento = v;
+            _nome();
+          }),
+        ),
+      ],
+      const SizedBox(height: 18),
+      TextField(
+        controller: d.banco,
+        textCapitalization: TextCapitalization.words,
+        style: const TextStyle(fontSize: 20),
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
+        decoration: InputDecoration(
+          labelText: d.tesouro ? 'Corretora (opcional)' : 'Banco',
+          helperText: d.tesouro ? 'O Tesouro é garantido pelo governo.' : 'Quem emitiu o título. Conta para a garantia do FGC.',
+          helperMaxLines: 2,
+        ),
+        onChanged: (_) => setState(_nome),
+      ),
+      const SizedBox(height: 18),
+      TextField(
+        controller: d.nome,
+        textCapitalization: TextCapitalization.sentences,
+        style: const TextStyle(fontSize: 20),
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
+        decoration: const InputDecoration(labelText: 'Nome do título', helperText: 'Como ele vai aparecer na carteira.'),
+        onChanged: (_) => d.nomeEditado = true,
+      ),
+      const SizedBox(height: 22),
+      const Text('Para qual objetivo?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 6),
+      RadioGroup<int?>(
+        groupValue: d.metaId,
+        onChanged: (v) => setState(() => d.metaId = v),
+        child: Column(children: [
+          const RadioListTile<int?>(value: null, title: Text('Renda mensal (aposentadoria)')),
+          for (final m in widget.metas) RadioListTile<int?>(value: m.id, title: Text(m.nome)),
+        ]),
+      ),
+    ]);
+  }
+}
+

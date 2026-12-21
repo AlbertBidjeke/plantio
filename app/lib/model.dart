@@ -1,0 +1,162 @@
+// Dados do app: a pessoa, os títulos, os registros e as metas (guardados no celular), mais a Selic e o IPCA.
+
+/// Tipos de título, na ordem em que aparecem na tela.
+const produtos = <String, String>{
+  'tesouro_selic': 'Tesouro Selic',
+  'tesouro_ipca': 'Tesouro IPCA+',
+  'tesouro_pre': 'Tesouro Prefixado',
+  'cdb': 'CDB',
+  'lci_lca': 'LCI / LCA',
+  'poupanca': 'Poupança',
+};
+
+/// Como cada produto pode render (o primeiro é o padrão).
+const indexadoresDe = <String, List<String>>{
+  'tesouro_selic': ['selic'],
+  'tesouro_ipca': ['ipca'],
+  'tesouro_pre': ['pre'],
+  'cdb': ['cdi', 'pre', 'ipca'],
+  'lci_lca': ['cdi', 'pre', 'ipca'],
+  'poupanca': ['poupanca'],
+};
+
+const indexadorNome = <String, String>{
+  'selic': 'Selic',
+  'cdi': '% do CDI',
+  'pre': 'Taxa fixa ao ano',
+  'ipca': 'IPCA + taxa',
+  'poupanca': 'Regra da poupança',
+};
+
+class Pessoa {
+  final int id;
+  final String nome;
+  final int rendaAlvoCents;
+  final int diaLembrete;
+  final bool lembreteAtivo;
+  const Pessoa(this.id, this.nome, this.rendaAlvoCents, this.diaLembrete, this.lembreteAtivo);
+  double get rendaAlvo => rendaAlvoCents / 100;
+  factory Pessoa.fromJson(Map<String, dynamic> j) => Pessoa(
+        j['id'] as int,
+        j['nome'] as String,
+        (j['renda_alvo_centavos'] as num?)?.toInt() ?? 500000,
+        (j['dia_lembrete'] as num?)?.toInt() ?? 5,
+        j['lembrete_ativo'] == true,
+      );
+}
+
+class Titulo {
+  final int id;
+  final String nome, produto, indexador;
+  final double? taxa;
+  final String? instituicao, vencimento;
+  final int? metaId;
+  const Titulo({
+    required this.id,
+    required this.nome,
+    required this.produto,
+    required this.indexador,
+    this.taxa,
+    this.instituicao,
+    this.vencimento,
+    this.metaId,
+  });
+
+  /// LCI, LCA e poupança não pagam imposto de renda.
+  bool get isento => produto == 'lci_lca' || produto == 'poupanca';
+
+  /// Garantido pelo FGC (até R$ 250 mil por banco): CDB, LCI/LCA e poupança. Tesouro é do governo.
+  bool get temFgc => produto == 'cdb' || produto == 'lci_lca' || produto == 'poupanca';
+
+  bool get tesouro => produto.startsWith('tesouro_');
+
+  String get tipoNome => produtos[produto] ?? produto;
+
+  /// "110% do CDI", "IPCA + 6,2%", "12,5% ao ano", "Selic", "Poupança".
+  String get rendeComo {
+    String n(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2).replaceAll('.', ',');
+    final t = taxa ?? 0;
+    return switch (indexador) {
+      'cdi' => '${n(t)}% do CDI',
+      'pre' => '${n(t)}% ao ano',
+      'ipca' => 'IPCA + ${n(t)}%',
+      'selic' => t == 0 ? 'Selic' : 'Selic + ${n(t)}%',
+      _ => 'Regra da poupança',
+    };
+  }
+
+  factory Titulo.fromJson(Map<String, dynamic> j) => Titulo(
+        id: j['id'] as int,
+        nome: j['nome'] as String,
+        produto: j['produto'] as String,
+        indexador: j['indexador'] as String,
+        taxa: (j['taxa'] as num?)?.toDouble(),
+        instituicao: j['instituicao'] as String?,
+        vencimento: j['vencimento'] as String?,
+        metaId: j['meta_id'] as int?,
+      );
+}
+
+/// Aplicação, resgate ou saldo informado (o saldo do extrato corrige a conta a partir daquela data).
+class Mov {
+  final int id, tituloId;
+  final String data, tipo;
+  final int cents;
+  final String origem;
+  const Mov(this.id, this.tituloId, this.data, this.tipo, this.cents, [this.origem = 'manual']);
+  double get valor => cents / 100;
+  factory Mov.fromJson(Map<String, dynamic> j) =>
+      Mov(j['id'] as int, j['titulo_id'] as int, j['data'] as String, j['tipo'] as String, (j['valor_centavos'] as num).toInt(), (j['origem'] as String?) ?? 'manual');
+}
+
+class Meta {
+  final int id;
+  final String nome;
+  final int alvoCents;
+  final String? prazo; // AAAA-MM
+  const Meta(this.id, this.nome, this.alvoCents, this.prazo);
+  double get alvo => alvoCents / 100;
+  factory Meta.fromJson(Map<String, dynamic> j) => Meta(j['id'] as int, j['nome'] as String, (j['alvo_centavos'] as num).toInt(), j['prazo'] as String?);
+}
+
+/// Selic de um dia útil (% ao dia).
+class SelicDay {
+  final String date;
+  final double rate;
+  final bool estimated;
+  const SelicDay(this.date, this.rate, [this.estimated = false]);
+}
+
+class AppData {
+  final String hoje;
+  final Pessoa pessoa;
+  final List<Titulo> titulos;
+  final List<Mov> movs;
+  final List<Meta> metas;
+  final List<SelicDay> selic;
+  final Map<String, double> ipca; // AAAA-MM -> % no mês
+  const AppData({
+    required this.hoje,
+    required this.pessoa,
+    required this.titulos,
+    required this.movs,
+    required this.metas,
+    required this.selic,
+    required this.ipca,
+  });
+
+  factory AppData.fromJson(Map<String, dynamic> j) => AppData(
+        hoje: j['hoje'] as String,
+        pessoa: Pessoa.fromJson(j['pessoa'] as Map<String, dynamic>),
+        titulos: [for (final t in j['titulos'] as List) Titulo.fromJson(t as Map<String, dynamic>)],
+        movs: [for (final m in j['movimentos'] as List) Mov.fromJson(m as Map<String, dynamic>)],
+        metas: [for (final m in j['metas'] as List) Meta.fromJson(m as Map<String, dynamic>)],
+        selic: [
+          for (final s in j['selic'] as List) SelicDay(s[0] as String, (s[1] as num).toDouble(), s.length > 2 && s[2] == 1),
+        ],
+        ipca: {for (final i in j['ipca'] as List) i[0] as String: (i[1] as num).toDouble()},
+      );
+
+  Meta? meta(int? id) => id == null ? null : metas.where((m) => m.id == id).firstOrNull;
+  Titulo? titulo(int id) => titulos.where((t) => t.id == id).firstOrNull;
+}

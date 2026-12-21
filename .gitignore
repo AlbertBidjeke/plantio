@@ -1,0 +1,18 @@
+# APK gerado (vai para o GitHub Releases, não para o código)
+/Plantio.apk
+*.apk
+
+# Assinatura do APK: nunca vai para o GitHub
+key.properties
+*.jks
+*.keystore
+
+# Extratos, planilhas e comprovantes: o repositório é público, então nunca sobem
+*.csv
+*.xlsx
+*.xls
+*.ofx
+*.pdf
+
+# Rascunhos de design e imagens de origem (ficam só neste computador)
+/design/

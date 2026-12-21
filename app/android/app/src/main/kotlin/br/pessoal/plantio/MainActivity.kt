@@ -1,0 +1,183 @@
+package br.pessoal.plantio
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.content.FileProvider
+import java.io.File
+import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Ponte entre o app (Flutter) e o Android: pasta dos dados, cópia de segurança, lembrete do aporte,
+ * avisos de vencimento e atualização do APK.
+ * FlutterFragmentActivity é exigida pelo desbloqueio com a senha do celular (local_auth).
+ */
+class MainActivity : FlutterFragmentActivity() {
+    private val notifReq = 5021
+    private var notifThen: (() -> Unit)? = null
+    private var notifResult: MethodChannel.Result? = null
+    private val pickReq = 5031
+    private var pickResult: MethodChannel.Result? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        consumeIntent(intent)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "plantio/native").setMethodCallHandler { call, result ->
+            try {
+                when (call.method) {
+                    // --- dados e cópia de segurança ---
+                    "dataDir" -> result.success(filesDir.absolutePath)
+                    "shareFile" -> {
+                        val nome = call.argument<String>("nome")!!.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val bytes = call.argument<ByteArray>("bytes")!!
+                        val dir = File(cacheDir, "copias").apply { mkdirs() }
+                        dir.listFiles()?.forEach { it.delete() } // não deixa cópias velhas no cache
+                        val f = File(dir, nome).apply { writeBytes(bytes) }
+                        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "application/octet-stream"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_SUBJECT, "Cópia do Plantio")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(send, "Guardar a cópia do Plantio"))
+                        result.success(true)
+                    }
+                    "pickFile" -> {
+                        pickResult?.success(null)
+                        pickResult = result
+                        val open = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(open, pickReq)
+                    }
+                    // --- lembrete mensal do aporte ---
+                    "setReminder" -> {
+                        val on = call.argument<Boolean>("on") == true
+                        val day = call.argument<Int>("day") ?: 5
+                        Reminder.setDone(this, call.argument<String>("feito"))
+                        when {
+                            !on -> { Reminder.set(this, false, day); result.success(false) }
+                            notifGranted() -> { Reminder.set(this, true, day); result.success(true) }
+                            Reminder.asked(this) -> { Reminder.set(this, true, day); result.success(false) }
+                            else -> askNotif(result) { Reminder.set(this, true, day) }
+                        }
+                    }
+                    "openedFromReminder" -> {
+                        val v = Reminder.pendingOpen
+                        Reminder.pendingOpen = false
+                        result.success(v)
+                    }
+                    // --- vencimentos dos títulos: 30, 7 e 1 dia antes (sem valores) ---
+                    "setMaturities" -> {
+                        val list = call.argument<List<Map<String, Any?>>>("lista") ?: emptyList()
+                        when {
+                            list.isEmpty() || notifGranted() || Reminder.asked(this) -> { Maturities.set(this, list); result.success(notifGranted()) }
+                            else -> askNotif(result) { Maturities.set(this, list) }
+                        }
+                    }
+                    // --- atualizações (GitHub) ---
+                    "appInfo" -> result.success(mapOf("version" to Updater.versionName(this), "abi" to Updater.abi()))
+                    "checkUpdate" -> {
+                        val repo = call.argument<String>("repo")!!
+                        background(result) { Updater.latest(repo) }
+                    }
+                    "downloadUpdate" -> {
+                        val url = call.argument<String>("url")!!
+                        background(result) { Updater.download(this, url) }
+                    }
+                    "installUpdate" -> {
+                        val path = call.argument<String>("path")!!
+                        if (!Updater.canInstall(this)) result.success("needPermission")
+                        else { Updater.install(this, path); result.success("installing") }
+                    }
+                    "openInstallPermission" -> { Updater.openInstallPermission(this); result.success(true) }
+                    else -> result.notImplemented()
+                }
+            } catch (e: Exception) {
+                result.error("erro", e.message, null)
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeIntent(intent)
+    }
+
+    private fun consumeIntent(i: Intent?) {
+        if (i?.getBooleanExtra(Reminder.EXTRA_OPEN, false) == true) {
+            Reminder.pendingOpen = true
+            i.removeExtra(Reminder.EXTRA_OPEN)
+        }
+    }
+
+    /** Roda fora da tela principal (internet) e devolve o resultado ao app. */
+    private fun background(result: MethodChannel.Result, work: () -> Any?) {
+        Thread {
+            try {
+                val r = work()
+                runOnUiThread { result.success(r) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("rede", e.message, null) }
+            }
+        }.start()
+    }
+
+    private fun notifGranted() = Build.VERSION.SDK_INT < 33 ||
+        checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun askNotif(result: MethodChannel.Result, then: () -> Unit) {
+        Reminder.markAsked(this)
+        notifResult = result
+        notifThen = then
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), notifReq)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != pickReq) return
+        val r = pickResult ?: return
+        pickResult = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) { r.success(null); return }
+        Thread {
+            try {
+                // uma cópia do Plantio tem poucos KB; mais de 20 MB não é cópia (e não trava o celular)
+                val bytes = contentResolver.openInputStream(uri)!!.use { inp ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16384)
+                    while (true) {
+                        val n = inp.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        if (out.size() > 20 * 1024 * 1024) throw IllegalStateException("Arquivo grande demais")
+                    }
+                    out.toByteArray()
+                }
+                runOnUiThread { r.success(bytes) }
+            } catch (e: Exception) {
+                runOnUiThread { r.error("arquivo", e.message, null) }
+            }
+        }.start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == notifReq) {
+            val ok = notifGranted()
+            notifThen?.invoke()
+            notifThen = null
+            notifResult?.success(ok)
+            notifResult = null
+        }
+    }
+}

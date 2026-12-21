@@ -1,0 +1,233 @@
+// A carteira inteira: total, renda mensal, caminho até a renda desejada, metas, FGC e vencimentos.
+// Tudo a partir dos registros e das taxas oficiais, calculado no celular.
+
+import 'dart:math' as math;
+
+import 'calc.dart';
+import 'dates.dart';
+import 'model.dart';
+
+/// Limite do FGC por banco (CDB, LCI/LCA e poupança somados).
+const fgcLimit = 250000.0;
+
+/// IR de longo prazo, usado na renda mensal (o dinheiro que fica mais de 2 anos paga 15%).
+const longTermIr = 0.15;
+
+enum MetaStatus { concluida, noRitmo, atrasada, semPrazo }
+
+class MetaInfo {
+  final Meta meta;
+  final double value; // líquido dos títulos ligados à meta
+  final double needed; // quanto guardar por mês até o prazo (0: já chega lá rendendo)
+  final double recent; // média aplicada por mês nos últimos 3 meses nos títulos da meta
+  final MetaStatus status;
+  const MetaInfo(this.meta, this.value, this.needed, this.recent, this.status);
+  double get progress => meta.alvo <= 0 ? 0 : math.min(1.0, value / meta.alvo);
+}
+
+class FgcBank {
+  final String name;
+  final double value;
+  const FgcBank(this.name, this.value);
+  double get share => value / fgcLimit;
+}
+
+class MonthEarn {
+  final String month; // AAAA-MM
+  final double earned; // rendimento bruto do mês
+  const MonthEarn(this.month, this.earned);
+}
+
+class Carteira {
+  final AppData d;
+  late final Curves curves = Curves(d.selic, d.ipca);
+  late final Map<int, TituloCalc> calcs = {
+    for (final t in d.titulos) t.id: TituloCalc(t, [for (final m in d.movs) if (m.tituloId == t.id) m], curves.of(t.indexador, t.taxa)),
+  };
+
+  Carteira(this.d);
+
+  String get hoje => d.hoje;
+
+  Snap snapOf(Titulo t, [String? date]) => calcs[t.id]!.at(date ?? hoje);
+
+  Snap total([String? date]) => d.titulos.fold(Snap.zero, (a, t) => a + snapOf(t, date));
+
+  /// Títulos ainda com dinheiro (os zerados e os já resgatados ficam de fora das listas).
+  List<Titulo> get abertos => [for (final t in d.titulos) if (snapOf(t).gross > 0.005) t];
+
+  bool vencido(Titulo t) => t.vencimento != null && t.vencimento!.compareTo(hoje) < 0;
+
+  /// Rendimento líquido de um mês, hoje, de um título (0,0089 = 0,89% ao mês).
+  double netMonthlyRate(Titulo t) {
+    if (vencido(t)) return 0; // venceu: o dinheiro parou de render até ser reaplicado
+    final r = curves.monthlyRate(t.indexador, t.taxa);
+    return t.isento ? r : r * (1 - longTermIr);
+  }
+
+  /// Quanto o dinheiro rende por mês, já sem o imposto de longo prazo.
+  double rendaMensal() => d.titulos.fold(0.0, (a, t) => a + snapOf(t).gross * netMonthlyRate(t));
+
+  /// Renda média por real guardado (para projetar). Sem nada guardado: 100% do CDI, com IR.
+  double avgNetMonthlyRate() {
+    final g = total().gross;
+    if (g <= 0) return curves.monthlyRate('cdi', 100) * (1 - longTermIr);
+    return rendaMensal() / g;
+  }
+
+  /// Renda mensal acima da inflação (o que sobra depois de repor o poder de compra).
+  double rendaReal() {
+    final infl = math.pow(1 + ipca12m(d.ipca), 1 / 12) - 1;
+    final g = total().gross;
+    if (g <= 0) return 0;
+    final r = rendaMensal() / g;
+    return g * ((1 + r) / (1 + infl) - 1);
+  }
+
+  /// Aplicado menos resgatado em cada um dos últimos [n] meses (o atual por último).
+  List<double> monthlyContributions({int n = 12, Set<int>? only}) {
+    final now = hoje.substring(0, 7);
+    final out = List<double>.filled(n, 0);
+    for (final m in d.movs) {
+      if (only != null && !only.contains(m.tituloId)) continue;
+      final k = monthsBetween(m.data.substring(0, 7), now);
+      if (k < 0 || k >= n) continue;
+      if (m.tipo == 'aplicacao') out[n - 1 - k] += m.valor;
+      if (m.tipo == 'resgate') out[n - 1 - k] -= m.valor;
+    }
+    return out;
+  }
+
+  /// Média do que a pessoa guardou por mês nos últimos 6 meses fechados (nunca negativa).
+  double avgContribution() {
+    final c = monthlyContributions(n: 7);
+    final closed = c.sublist(0, 6);
+    return math.max(0.0, closed.fold(0.0, (a, b) => a + b) / 6);
+  }
+
+  bool contributedThisMonth() => d.movs.any((m) => m.tipo == 'aplicacao' && m.data.startsWith(hoje.substring(0, 7)));
+
+  /// Mês (AAAA-MM) em que a renda mensal chega à desejada guardando [monthly] por mês. null: mais de 50 anos.
+  String? monthReaching(double target, double monthly) {
+    final r = avgNetMonthlyRate();
+    if (r <= 0) return null;
+    final need = target / r;
+    var v = total().gross;
+    final start = hoje.substring(0, 7);
+    if (v >= need) return start;
+    for (var k = 1; k <= 600; k++) {
+      v = v * (1 + r) + monthly;
+      if (v >= need) return addMonths(start, k);
+    }
+    return null;
+  }
+
+  /// Rendimento bruto de cada um dos últimos [n] meses (o atual até hoje).
+  List<MonthEarn> monthlyEarnings({int n = 12}) {
+    final now = hoje.substring(0, 7);
+    final out = <MonthEarn>[];
+    for (var k = n - 1; k >= 0; k--) {
+      final ym = addMonths(now, -k);
+      final from = monthEnd(addMonths(ym, -1));
+      final to = k == 0 ? hoje : monthEnd(ym);
+      var earned = 0.0;
+      for (final t in d.titulos) {
+        final c = calcs[t.id]!;
+        earned += c.at(to).gross - c.at(from).gross - c.netFlow(from, to);
+      }
+      out.add(MonthEarn(ym, earned));
+    }
+    return out;
+  }
+
+  /// Rendimento bruto do ano (de 1º de janeiro até hoje, ou o ano inteiro de [year]).
+  double earningsOfYear(int year) {
+    final from = '${year - 1}-12-31';
+    final to = '$year-12-31'.compareTo(hoje) > 0 ? hoje : '$year-12-31';
+    var e = 0.0;
+    for (final t in d.titulos) {
+      final c = calcs[t.id]!;
+      e += c.at(to).gross - c.at(from).gross - c.netFlow(from, to);
+    }
+    return e;
+  }
+
+  MetaInfo metaInfo(Meta m) {
+    final ids = {for (final t in d.titulos) if (t.metaId == m.id) t.id};
+    var value = 0.0;
+    for (final t in d.titulos) {
+      if (ids.contains(t.id)) value += snapOf(t).net;
+    }
+    final c = monthlyContributions(n: 4, only: ids);
+    final recent = math.max(0.0, (c[0] + c[1] + c[2]) / 3);
+    if (value >= m.alvo) return MetaInfo(m, value, 0, recent, MetaStatus.concluida);
+    if (m.prazo == null) return MetaInfo(m, value, 0, recent, MetaStatus.semPrazo);
+    final n = math.max(1, monthsBetween(hoje.substring(0, 7), m.prazo!));
+    final r = avgNetMonthlyRate();
+    final grown = value * math.pow(1 + r, n);
+    double needed;
+    if (grown >= m.alvo) {
+      needed = 0;
+    } else if (r > 0) {
+      needed = (m.alvo - grown) * r / (math.pow(1 + r, n) - 1);
+    } else {
+      needed = (m.alvo - value) / n;
+    }
+    final ok = needed <= 0 || recent >= needed * 0.95;
+    return MetaInfo(m, value, needed, recent, ok ? MetaStatus.noRitmo : MetaStatus.atrasada);
+  }
+
+  /// Dinheiro por banco no FGC (CDB, LCI/LCA e poupança), do maior para o menor.
+  List<FgcBank> fgc() {
+    final byBank = <String, double>{};
+    final names = <String, String>{};
+    for (final t in d.titulos) {
+      if (!t.temFgc) continue;
+      final g = snapOf(t).gross;
+      if (g <= 0) continue;
+      final name = (t.instituicao ?? '').trim();
+      final key = name.isEmpty ? '?' : name.toLowerCase();
+      names[key] ??= name.isEmpty ? 'Banco sem nome' : name;
+      byBank[key] = (byBank[key] ?? 0) + g;
+    }
+    return [for (final e in byBank.entries) FgcBank(names[e.key]!, e.value)]..sort((a, b) => b.value.compareTo(a.value));
+  }
+
+  /// Títulos que vencem nos próximos [days] dias, ou que já venceram e ainda têm dinheiro, do mais próximo.
+  List<Titulo> vencendo({int days = 30}) {
+    final limit = addDays(hoje, days);
+    return [
+      for (final t in d.titulos)
+        if (t.vencimento != null && t.vencimento!.compareTo(limit) <= 0 && snapOf(t).gross > 0.005) t,
+    ]..sort((a, b) => a.vencimento!.compareTo(b.vencimento!));
+  }
+
+  /// Títulos com aplicação perto de cair na próxima faixa do IR (até [days] dias), para quem pensa em resgatar.
+  List<(Titulo, int)> irSoon({int days = 15}) {
+    final out = <(Titulo, int)>[];
+    for (final t in d.titulos) {
+      if (t.isento || snapOf(t).gross <= 0.005) continue;
+      int? best;
+      for (final date in calcs[t.id]!.openLotDates(hoje)) {
+        final n = daysToNextIrBracket(daysBetween(date, hoje));
+        if (n != null && n <= days && (best == null || n < best)) best = n;
+      }
+      if (best != null) out.add((t, best));
+    }
+    return out;
+  }
+
+  /// Soma por tipo de título (para a barra da carteira), do maior para o menor.
+  List<(String, double)> byProduct({bool net = false}) {
+    final m = <String, double>{};
+    for (final t in d.titulos) {
+      final s = snapOf(t);
+      final v = net ? s.net : s.gross;
+      if (v > 0.005) m[t.produto] = (m[t.produto] ?? 0) + v;
+    }
+    return [for (final e in m.entries) (e.key, e.value)]..sort((a, b) => b.$2.compareTo(a.$2));
+  }
+
+  /// Títulos cuja conta precisa do saldo do extrato (aplicação anterior ao histórico guardado).
+  List<Titulo> needBalance() => [for (final t in d.titulos) if (calcs[t.id]!.needsBalance()) t];
+}

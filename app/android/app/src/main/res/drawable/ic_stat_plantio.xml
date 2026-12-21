@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone da notificação: um broto com duas folhas (o Android pinta de uma cor só) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M11,21V13.6C7.4,13.4 4.5,10.6 4,7C7.9,7 11,9.7 11.6,13.3H12.4C13,9.2 16.3,6 20.5,6C20,10 16.9,13.1 13,13.5V21Z"/>
+</vector>

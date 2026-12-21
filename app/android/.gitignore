@@ -1,0 +1,21 @@
+gradle-wrapper.jar
+/.gradle
+/captures/
+/gradlew
+/gradlew.bat
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks
+
+# Assinatura do APK (nunca vai para o GitHub)
+key.properties
+*.jks
+
+# Arquivos de sessão do compilador Kotlin (criados a cada build)
+.kotlin/

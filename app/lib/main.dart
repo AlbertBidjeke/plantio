@@ -1,0 +1,245 @@
+import 'package:flutter/foundation.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'config.dart';
+import 'format.dart';
+import 'native.dart';
+import 'screens/aporte.dart';
+import 'screens/carteira_page.dart';
+import 'screens/inicio.dart';
+import 'screens/boas_vindas.dart';
+import 'screens/metas_page.dart';
+import 'screens/renda_page.dart';
+import 'state.dart';
+import 'theme.dart';
+import 'update.dart';
+import 'widgets.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('pt_BR');
+  final prefs = await SharedPreferences.getInstance();
+  discreet.value = prefs.getBool('discreto') ?? false;
+  discreet.addListener(() => prefs.setBool('discreto', discreet.value));
+  runApp(const PlantioApp());
+}
+
+class PlantioApp extends StatelessWidget {
+  const PlantioApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'Plantio',
+        debugShowCheckedModeBanner: false,
+        // Tudo em português, inclusive o calendário e os botões padrão (Cancelar, OK...)
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: buildTheme(),
+        themeMode: ThemeMode.light,
+        home: const Root(),
+      );
+}
+
+/// Decide entre a primeira abertura, o bloqueio e o app.
+class Root extends StatefulWidget {
+  const Root({super.key});
+  @override
+  State<Root> createState() => _RootState();
+}
+
+class _RootState extends State<Root> with WidgetsBindingObserver {
+  final s = AppState();
+  bool _ready = false, _locked = true, _authing = false;
+  DateTime? _pausedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    s.addListener(_onState);
+    _start();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    s.removeListener(_onState);
+    super.dispose();
+  }
+
+  bool _hadProfile = false;
+
+  void _onState() {
+    // acabou de criar o perfil ou de restaurar a cópia: já está desbloqueado; apagou tudo: volta ao começo
+    if (s.hasProfile != _hadProfile) {
+      setState(() {
+        if (s.hasProfile) _locked = false;
+        _hadProfile = s.hasProfile;
+      });
+    }
+  }
+
+  Future<void> _start() async {
+    try {
+      await s.open();
+    } catch (_) {/* sem dados legíveis: a tela de boas-vindas oferece restaurar uma cópia */}
+    _hadProfile = s.hasProfile;
+    setState(() => _ready = true);
+    if (s.hasProfile) await _unlock();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState st) {
+    if (st == AppLifecycleState.paused || st == AppLifecycleState.hidden) {
+      _pausedAt ??= DateTime.now();
+    } else if (st == AppLifecycleState.resumed) {
+      final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
+      _pausedAt = null;
+      if (s.hasProfile && !_locked && away.inMinutes >= lockAfterMinutes) {
+        setState(() => _locked = true);
+        _unlock();
+      }
+    }
+  }
+
+  /// Pede a senha do celular (PIN, padrão, digital ou rosto).
+  Future<void> _unlock() async {
+    if (_authing) return;
+    if (kIsWeb) {
+      setState(() => _locked = false);
+      return;
+    }
+    _authing = true;
+    try {
+      final auth = LocalAuthentication();
+      if (!await auth.isDeviceSupported()) {
+        setState(() => _locked = false); // celular sem senha: não há o que pedir
+        return;
+      }
+      final ok = await auth.authenticate(localizedReason: 'Desbloqueie para ver o Plantio', persistAcrossBackgrounding: true);
+      if (ok) setState(() => _locked = false);
+    } catch (_) {
+      // cancelado ou erro: continua bloqueado, com o botão para tentar de novo
+    } finally {
+      _authing = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!s.hasProfile) return WelcomeScreen(s);
+    if (_locked) return LockScreen(onUnlock: _unlock);
+    return Home(s);
+  }
+}
+
+class Home extends StatefulWidget {
+  final AppState s;
+  const Home(this.s, {super.key});
+  @override
+  State<Home> createState() => _HomeState();
+}
+
+class _HomeState extends State<Home> with WidgetsBindingObserver {
+  int _tab = 0;
+  AppState get s => widget.s;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    s.addListener(_changed);
+    s.load().then((_) => _afterLoad());
+    _checkUpdate();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    s.removeListener(_changed);
+    super.dispose();
+  }
+
+  void _changed() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState st) {
+    if (st == AppLifecycleState.resumed && s.data != null) {
+      // voltou ao app: confere se veio do lembrete e atualiza os números (a Selic de hoje)
+      _fromReminder();
+      if (s.data!.hoje != isoToday()) s.load();
+    }
+  }
+
+  static String isoToday() {
+    final n = DateTime.now().toUtc().subtract(const Duration(hours: 3));
+    return '${n.year.toString().padLeft(4, '0')}-${n.month.toString().padLeft(2, '0')}-${n.day.toString().padLeft(2, '0')}';
+  }
+
+  Future<void> _afterLoad() async {
+    if (!mounted) return;
+    await _fromReminder();
+  }
+
+  Future<void> _fromReminder() async {
+    if (s.data == null) return;
+    if (await Native.openedFromReminder() && mounted) openAporte(context, s);
+  }
+
+  Future<void> _checkUpdate() async {
+    try {
+      final u = await Updater.check();
+      if (u != null && mounted) await showUpdateDialog(context, u);
+    } catch (_) {/* sem internet ou GitHub fora: tenta na próxima vez */}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (s.data == null) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: s.error == null
+                  ? const Column(mainAxisSize: MainAxisSize.min, children: [Mascot(size: 96), SizedBox(height: 24), CircularProgressIndicator()])
+                  : Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Mascot(size: 96),
+                      const SizedBox(height: 24),
+                      Text(s.error!, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18)),
+                      const SizedBox(height: 24),
+                      FilledButton(onPressed: s.load, child: const Text('Tentar de novo')),
+                    ]),
+            ),
+          ),
+        ),
+      );
+    }
+    final pages = [
+      InicioPage(s, goTo: (i) => setState(() => _tab = i)),
+      CarteiraPage(s),
+      MetasPage(s),
+      RendaPage(s),
+    ];
+    return Scaffold(
+      body: SafeArea(bottom: false, child: IndexedStack(index: _tab, children: pages)),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Carteira'),
+          NavigationDestination(icon: Icon(Icons.track_changes_outlined), selectedIcon: Icon(Icons.track_changes), label: 'Metas'),
+          NavigationDestination(icon: Icon(Icons.spa_outlined), selectedIcon: Icon(Icons.spa), label: 'Renda'),
+        ],
+      ),
+    );
+  }
+}

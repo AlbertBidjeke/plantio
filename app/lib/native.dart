@@ -1,0 +1,49 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import 'config.dart';
+
+/// Ponte com o Android: pasta dos dados, cópia de segurança, lembrete mensal, avisos de vencimento e atualização do APK.
+class Native {
+  static const _ch = MethodChannel('plantio/native');
+  static bool get available => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Pasta privada do app (só ele lê). É a pasta que o backup do Android guarda.
+  static Future<String> dataDir() async => (await _ch.invokeMethod<String>('dataDir'))!;
+
+  /// Abre o "Compartilhar" do Android com um arquivo (Drive, WhatsApp, e-mail...).
+  static Future<void> shareFile(String name, Uint8List bytes) => _ch.invokeMethod('shareFile', {'nome': name, 'bytes': bytes});
+
+  /// A pessoa escolhe um arquivo no celular (ou no Drive). null se ela desistir.
+  static Future<Uint8List?> pickFile() => _ch.invokeMethod<Uint8List>('pickFile');
+
+  /// Agenda (ou cancela) o lembrete mensal no dia escolhido, às 9h.
+  /// [doneMonth] (AAAA-MM): último mês com aplicação; nesse mês o lembrete não toca.
+  /// Devolve false se o Android não deixou mostrar notificações.
+  static Future<bool> setReminder({required bool on, required int day, String? doneMonth}) async {
+    if (!available) return false;
+    return await _ch.invokeMethod<bool>('setReminder', {'on': on, 'day': day, 'feito': doneMonth}) ?? false;
+  }
+
+  /// O app foi aberto pela notificação do lembrete? (consome o aviso)
+  static Future<bool> openedFromReminder() async {
+    if (!available) return false;
+    return await _ch.invokeMethod<bool>('openedFromReminder') ?? false;
+  }
+
+  /// Vencimentos: o celular avisa 30, 7 e 1 dia antes, às 10h. Só o nome do título, sem valores.
+  static Future<void> setMaturities(List<Map<String, Object?>> list) async {
+    if (!available) return;
+    await _ch.invokeMethod<bool>('setMaturities', {'lista': list});
+  }
+
+  static Future<Map<String, dynamic>> appInfo() async {
+    if (!available) return {'version': 'web', 'abi': ''};
+    return (await _ch.invokeMapMethod<String, dynamic>('appInfo')) ?? {};
+  }
+
+  static Future<Map<String, dynamic>?> latestRelease() => _ch.invokeMapMethod<String, dynamic>('checkUpdate', {'repo': updateRepo});
+  static Future<String> download(String url) async => (await _ch.invokeMethod<String>('downloadUpdate', {'url': url}))!;
+  static Future<String> install(String path) async => await _ch.invokeMethod<String>('installUpdate', {'path': path}) ?? 'needPermission';
+  static Future<void> openInstallPermission() => _ch.invokeMethod('openInstallPermission');
+}

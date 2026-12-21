@@ -1,0 +1,296 @@
+// Um título: quanto vale, o imposto se sacar hoje, quanto rende por mês, o histórico e os botões
+// de aplicar mais, resgatar e informar o saldo do extrato.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../calc.dart';
+import '../dates.dart';
+import '../format.dart';
+import '../model.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../widgets.dart';
+import 'aporte.dart';
+import 'titulo_form.dart';
+
+class TituloPage extends StatelessWidget {
+  final AppState s;
+  final int id;
+  const TituloPage(this.s, this.id, {super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: s,
+        builder: (context, _) {
+          final t = s.data?.titulo(id);
+          if (t == null) return const Scaffold(body: Center(child: Text('Título não encontrado')));
+          return _Body(s, t);
+        },
+      );
+}
+
+class _Body extends StatelessWidget {
+  final AppState s;
+  final Titulo t;
+  const _Body(this.s, this.t);
+
+  static const _tipos = {'aplicacao': 'Aplicação', 'resgate': 'Resgate', 'saldo': 'Saldo do extrato'};
+
+  Future<void> _editar(BuildContext context) => Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => _EditTitulo(s, t)));
+
+  Future<void> _apagar(BuildContext context) async {
+    if (!await confirm(context, 'Apagar "${t.nome}"?', 'O título e todo o histórico dele saem do app. Isso não mexe no seu dinheiro no banco.', yes: 'Apagar', danger: true)) {
+      return;
+    }
+    if (!context.mounted) return;
+    final err = await s.run(() => s.store.deleteTitulo(t.id));
+    if (!context.mounted) return;
+    if (err != null) return showMsg(context, err);
+    Navigator.pop(context);
+    showMsg(context, 'Título apagado.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = s.data!, c = s.carteira!;
+    final calc = c.calcs[t.id]!;
+    final movs = calc.movs.reversed.toList();
+    final meta = d.meta(t.metaId);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.nome, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(tooltip: 'Editar título', icon: const Icon(Icons.edit_outlined), onPressed: () => _editar(context)),
+          IconButton(tooltip: 'Apagar título', icon: const Icon(Icons.delete_outline), onPressed: () => _apagar(context)),
+        ],
+      ),
+      body: SafeArea(
+        child: Discreet(builder: (context) {
+          final snap = c.snapOf(t);
+          final mensal = snap.gross * c.netMonthlyRate(t);
+          final dates = calc.openLotDates(d.hoje);
+          final ir = c.irSoon(days: 400).where((x) => x.$1.id == t.id).firstOrNull;
+          return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
+            Text('${t.tipoNome} · ${t.rendeComo}', style: const TextStyle(fontSize: 18, color: P.texto)),
+            Text(
+              [
+                if (t.instituicao != null) t.instituicao!,
+                if (t.vencimento != null) 'vence ${dateBr(t.vencimento!)}',
+                if (meta != null) 'para: ${meta.nome}',
+              ].join(' · '),
+              style: const TextStyle(fontSize: 16, color: P.apagado),
+            ),
+            const SizedBox(height: 16),
+            Box(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Vale hoje', style: TextStyle(fontSize: 17, color: P.apagado)),
+                Text(money(snap.gross), style: const TextStyle(fontFamily: serif, fontSize: 34, fontWeight: FontWeight.w700, color: P.marinho)),
+                const SizedBox(height: 8),
+                KV('Você aplicou', money(snap.invested)),
+                KV('Rendeu até hoje', money(snap.earnings), color: snap.earnings >= 0 ? P.verde : P.vermelho),
+                if (!t.isento) KV('Imposto se sacar hoje', money(snap.tax)),
+                KV('Se sacar hoje, recebe', money(snap.net), bold: true),
+                const Divider(height: 24),
+                KV('Rende por mês, já sem imposto', money(mensal), bold: true, color: P.douradoTexto),
+              ]),
+            ),
+            if (!t.isento && dates.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                ir == null
+                    ? 'O imposto deste título já está na menor faixa (15%).'
+                    : 'O imposto cai de ${(irRate(daysBetween(dates.first, d.hoje)) * 100).toStringAsFixed(1).replaceAll('.0', '').replaceAll('.', ',')}% '
+                        'para a próxima faixa em ${ir.$2} ${ir.$2 == 1 ? 'dia' : 'dias'}. Quanto mais tempo, menos imposto: 22,5% até 6 meses, 15% depois de 2 anos.',
+                style: const TextStyle(fontSize: 16, color: P.apagado),
+              ),
+            ],
+            if (t.isento)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Este título não paga imposto de renda.', style: TextStyle(fontSize: 16, color: P.apagado)),
+              ),
+            if (calc.needsBalance()) ...[
+              const SizedBox(height: 16),
+              Notice(
+                icon: Icons.receipt_long_outlined,
+                title: 'Informe o saldo de hoje',
+                text: 'A aplicação é anterior ao histórico de taxas do app. Copie o saldo bruto do extrato para a conta ficar igual à do banco.',
+                action: 'Informar o saldo',
+                onAction: () => _movimento(context, tipo: 'saldo'),
+              ),
+            ],
+            const SizedBox(height: 20),
+            Row(children: [
+              Expanded(child: FilledButton.icon(onPressed: () => openAporte(context, s, tituloId: t.id), icon: const Icon(Icons.add), label: const Text('Aplicar'))),
+              const SizedBox(width: 12),
+              Expanded(child: OutlinedButton.icon(onPressed: () => _movimento(context, tipo: 'resgate'), icon: const Icon(Icons.remove), label: const Text('Resgatar'))),
+            ]),
+            const SizedBox(height: 8),
+            TextButton.icon(onPressed: () => _movimento(context, tipo: 'saldo'), icon: const Icon(Icons.fact_check_outlined), label: const Text('Conferir com o extrato do banco')),
+            const SizedBox(height: 16),
+            Text('Histórico', style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Box(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Column(children: [
+                for (final m in movs) ...[
+                  ListTile(
+                    minTileHeight: 64,
+                    leading: Icon(
+                      m.tipo == 'aplicacao' ? Icons.south_west : (m.tipo == 'resgate' ? Icons.north_east : Icons.fact_check_outlined),
+                      color: m.tipo == 'resgate' ? P.douradoTexto : P.marinho,
+                    ),
+                    title: Text(_tipos[m.tipo]!, style: const TextStyle(fontSize: 18)),
+                    subtitle: Text(dateBr(m.data), style: const TextStyle(fontSize: 15)),
+                    trailing: Text('${m.tipo == 'resgate' ? '− ' : ''}${money(m.valor)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                    onTap: () => _movimento(context, mov: m),
+                  ),
+                  if (m != movs.last) const Divider(),
+                ],
+              ]),
+            ),
+            const SizedBox(height: 8),
+            const Text('Toque num registro para corrigir ou apagar.', style: TextStyle(fontSize: 15, color: P.apagado)),
+          ]);
+        }),
+      ),
+    );
+  }
+
+  Future<void> _movimento(BuildContext context, {String? tipo, Mov? mov}) => showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        backgroundColor: P.creme,
+        builder: (_) => _MovSheet(s, t, tipo: mov?.tipo ?? tipo!, mov: mov),
+      );
+}
+
+/// Resgate, saldo do extrato, ou correção de um registro.
+class _MovSheet extends StatefulWidget {
+  final AppState s;
+  final Titulo t;
+  final String tipo;
+  final Mov? mov;
+  const _MovSheet(this.s, this.t, {required this.tipo, this.mov});
+  @override
+  State<_MovSheet> createState() => _MovSheetState();
+}
+
+class _MovSheetState extends State<_MovSheet> {
+  late final _valor = TextEditingController(text: widget.mov == null ? '' : (widget.mov!.cents / 100).toStringAsFixed(2).replaceAll('.', ','));
+  late String _data = widget.mov?.data ?? widget.s.data!.hoje;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _valor.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final cents = parseCents(_valor.text);
+    final saldo = widget.tipo == 'saldo';
+    if (cents == null || (!saldo && cents <= 0)) return showMsg(context, 'Digite o valor.');
+    final s = widget.s;
+    setState(() => _busy = true);
+    final err = await s.run(() => widget.mov == null
+        ? s.store.addMov(widget.t.id, type: widget.tipo, date: _data, cents: cents)
+        : s.store.editMov(widget.mov!.id, type: widget.tipo, date: _data, cents: cents));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) return showMsg(context, err);
+    Navigator.pop(context);
+  }
+
+  Future<void> _delete() async {
+    if (!await confirm(context, 'Apagar este registro?', 'Ele sai do histórico do título.', yes: 'Apagar', danger: true)) return;
+    final s = widget.s;
+    setState(() => _busy = true);
+    final err = await s.run(() => s.store.deleteMov(widget.mov!.id));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) return showMsg(context, err);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.s.data!;
+    final snap = widget.s.carteira!.snapOf(widget.t);
+    final (titulo, label, ajuda) = switch (widget.tipo) {
+      'resgate' => ('Resgate', 'Quanto você resgatou (bruto)?', 'O valor antes do imposto, como aparece no extrato. Hoje o título vale ${money(snap.gross, always: true)}.'),
+      'saldo' => ('Saldo do extrato', 'Saldo bruto no extrato', 'Copie o saldo bruto do banco. Daqui em diante o app parte desse número. Zero = título resgatado.'),
+      _ => ('Aplicação', 'Quanto você aplicou?', null),
+    };
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          Text(widget.mov == null ? titulo : 'Corrigir: $titulo', style: Theme.of(context).textTheme.headlineSmall),
+          const SizedBox(height: 16),
+          MoneyField(controller: _valor, label: label, helper: ajuda, big: true),
+          if (widget.tipo == 'resgate' && widget.mov == null)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => setState(() => _valor.text = snap.gross.toStringAsFixed(2).replaceAll('.', ',')),
+                child: const Text('Resgatei tudo'),
+              ),
+            ),
+          const SizedBox(height: 16),
+          DateField(label: 'Data', value: _data, first: '2000-01-01', last: d.hoje, onChanged: (v) => setState(() => _data = v ?? d.hoje)),
+          const SizedBox(height: 20),
+          FilledButton(onPressed: _busy ? null : _save, child: const Text('Salvar')),
+          if (widget.mov != null) ...[
+            const SizedBox(height: 8),
+            TextButton(onPressed: _busy ? null : _delete, style: TextButton.styleFrom(foregroundColor: P.vermelho), child: const Text('Apagar registro')),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+class _EditTitulo extends StatefulWidget {
+  final AppState s;
+  final Titulo t;
+  const _EditTitulo(this.s, this.t);
+  @override
+  State<_EditTitulo> createState() => _EditTituloState();
+}
+
+class _EditTituloState extends State<_EditTitulo> {
+  late final _draft = TituloDraft.of(widget.t);
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final e = _draft.erro();
+    if (e != null) return showMsg(context, e);
+    final s = widget.s;
+    setState(() => _busy = true);
+    final err = await s.run(() => s.store.updateTitulo(widget.t.id, _draft.toJson()));
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (err != null) return showMsg(context, err);
+    Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Editar título')),
+        body: SafeArea(
+          child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+            Box(child: TituloForm(draft: _draft, metas: widget.s.data!.metas, hoje: widget.s.data!.hoje)),
+            const SizedBox(height: 20),
+            FilledButton(onPressed: _busy ? null : _save, child: const Text('Salvar')),
+          ]),
+        ),
+      );
+}

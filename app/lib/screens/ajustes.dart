@@ -1,0 +1,215 @@
+// Ajustes: nome, lembrete do aporte, esconder valores, cópia de segurança, versão e apagar tudo deste celular.
+
+import 'package:material_ui/material_ui.dart';
+
+import '../format.dart';
+import '../native.dart';
+import '../state.dart';
+import '../theme.dart';
+import '../update.dart';
+import '../widgets.dart';
+import 'copia.dart';
+
+class AjustesPage extends StatefulWidget {
+  final AppState s;
+  const AjustesPage(this.s, {super.key});
+  @override
+  State<AjustesPage> createState() => _AjustesPageState();
+}
+
+class _AjustesPageState extends State<AjustesPage> {
+  bool _checking = false;
+  AppState get s => widget.s;
+
+  @override
+  void initState() {
+    super.initState();
+    Updater.loadInfo().then((_) => mounted ? setState(() {}) : null);
+  }
+
+  Future<void> _save(Future<void> Function() action) async {
+    final err = await s.run(action);
+    if (!mounted) return;
+    if (err != null) showMsg(context, err);
+    setState(() {});
+  }
+
+  Future<void> _nome() async {
+    final ctrl = TextEditingController(text: s.data!.pessoa.nome);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Seu nome'),
+        content: TextField(controller: ctrl, maxLength: 40, autofocus: true, textCapitalization: TextCapitalization.words, style: const TextStyle(fontSize: 20)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Salvar')),
+        ],
+      ),
+    );
+    final name = ctrl.text.trim();
+    ctrl.dispose();
+    if (ok == true && name.isNotEmpty) await _save(() => s.store.updateMe(name: name));
+  }
+
+  Future<void> _update() async {
+    setState(() => _checking = true);
+    try {
+      final u = await Updater.check();
+      if (!mounted) return;
+      if (u == null) {
+        showMsg(context, 'Você já está na versão mais nova.');
+      } else {
+        await showUpdateDialog(context, u);
+      }
+    } catch (_) {
+      if (mounted) showMsg(context, 'Não consegui conferir agora. Tente mais tarde.');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _restaurar() async {
+    if (!await confirm(context, 'Restaurar uma cópia?', 'Os dados deste celular serão trocados pelos da cópia. O que foi registrado depois dela se perde.', yes: 'Escolher a cópia')) {
+      return;
+    }
+    if (!mounted) return;
+    if (await restoreCopy(context, s) && mounted) setState(() {});
+  }
+
+  Future<void> _apagar() async {
+    if (!await confirm(context, 'Apagar tudo deste celular?',
+        'Títulos, aplicações, metas e ajustes somem deste aparelho. Só faça isso se tiver uma cópia ou for passar o celular adiante.',
+        yes: 'Continuar', danger: true)) {
+      return;
+    }
+    if (!mounted) return;
+    if (!await confirm(context, 'Tem certeza?', 'Não dá para desfazer. Uma cópia salva antes continua servindo para restaurar.', yes: 'Apagar tudo', danger: true)) {
+      return;
+    }
+    await s.eraseAll();
+    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = s.data!.pessoa;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Ajustes')),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
+          Box(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: Column(children: [
+              ListTile(
+                minTileHeight: 64,
+                title: const Text('Seu nome'),
+                subtitle: Text(p.nome, style: const TextStyle(fontSize: 16)),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _nome,
+              ),
+              const Divider(),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Lembrete do aporte', style: TextStyle(fontSize: 18)),
+                subtitle: const Text('Uma notificação por mês, sem valores. Não toca no mês em que você já aplicou.', style: TextStyle(fontSize: 15)),
+                value: p.lembreteAtivo,
+                onChanged: (v) => _save(() => s.store.updateMe(reminderOn: v)),
+              ),
+              if (p.lembreteAtivo)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: DropdownButtonFormField<int>(
+                    initialValue: p.diaLembrete,
+                    decoration: const InputDecoration(labelText: 'Dia do lembrete'),
+                    items: [for (var i = 1; i <= 28; i++) DropdownMenuItem(value: i, child: Text('Dia $i, às 9h', style: const TextStyle(fontSize: 18)))],
+                    onChanged: (v) => v == null ? null : _save(() => s.store.updateMe(reminderDay: v)),
+                  ),
+                ),
+              const Divider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: discreet,
+                builder: (_, on, _) => SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Esconder valores', style: TextStyle(fontSize: 18)),
+                  subtitle: const Text('Para abrir o app perto de outras pessoas. O olho no Início faz o mesmo.', style: TextStyle(fontSize: 15)),
+                  value: on,
+                  onChanged: (v) => discreet.value = v,
+                ),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Box(
+            padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Cópia de segurança', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 6),
+              Text(
+                s.store.lastCopy == null ? 'Você ainda não salvou nenhuma cópia.' : 'Última cópia salva em ${dateBr(s.store.lastCopy!)}.',
+                style: const TextStyle(fontSize: 16, color: P.texto),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: () => saveCopy(context, s).then((_) => mounted ? setState(() {}) : null),
+                  icon: const Icon(Icons.save_alt),
+                  label: const Text('Salvar uma cópia'),
+                ),
+              ),
+              const SizedBox(height: 4),
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                minTileHeight: 56,
+                title: const Text('Restaurar uma cópia'),
+                trailing: const Icon(Icons.restore),
+                onTap: _restaurar,
+              ),
+              const Text(
+                'A cópia é um arquivo protegido por uma senha que você escolhe. Guarde no Drive ou mande para você '
+                'mesmo no WhatsApp: num celular novo, é só instalar o Plantio e restaurar. '
+                'Além disso, o Android guarda os dados na sua conta Google sozinho, criptografados com a senha do celular.',
+                style: TextStyle(fontSize: 15, color: P.apagado),
+              ),
+              const SizedBox(height: 12),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          const Box(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Seus dados', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+              SizedBox(height: 6),
+              Text(
+                'Tudo fica só neste celular: nenhum servidor recebe seus valores. O app nunca pede a senha do banco nem o seu CPF. '
+                'Ele só busca na internet a Selic (Banco Central), a inflação (IBGE) e as atualizações do app. '
+                'O app trava com a senha do celular depois de 5 minutos parado, e os avisos na tela bloqueada não mostram valores.',
+                style: TextStyle(fontSize: 16, color: P.texto),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 16),
+          Box(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: Column(children: [
+              ListTile(
+                minTileHeight: 64,
+                title: const Text('Procurar atualização'),
+                subtitle: Text(Updater.version.isEmpty ? 'Plantio' : 'Versão ${Updater.version}', style: const TextStyle(fontSize: 16)),
+                trailing: _checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)) : const Icon(Icons.system_update_outlined),
+                onTap: _checking || !Native.available ? null : _update,
+              ),
+              const Divider(),
+              ListTile(
+                minTileHeight: 64,
+                title: const Text('Apagar tudo deste celular', style: TextStyle(color: P.vermelho)),
+                trailing: const Icon(Icons.delete_forever_outlined, color: P.vermelho),
+                onTap: _apagar,
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
