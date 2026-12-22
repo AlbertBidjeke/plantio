@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../aprendizado.dart';
 import '../format.dart';
 import '../native.dart';
 import '../state.dart';
@@ -98,6 +99,15 @@ class _AjustesPageState extends State<AjustesPage> {
     }
     if (!mounted) return;
     if (await restoreCopy(context, s) && mounted) setState(() {});
+  }
+
+  Future<void> _esquecer() async {
+    if (!await confirm(context, 'Esquecer as correções?', 'O app volta a ler os comprovantes só pelas regras dele. Seus aportes não mudam.', yes: 'Esquecer')) return;
+    final err = await s.run(() => s.store.guardaAprendido(const Aprendido()));
+    if (!mounted) return;
+    if (err != null) return showMsg(context, err);
+    setState(() {});
+    showDesfazer(context, s, 'Correções esquecidas.');
   }
 
   Future<void> _apagar() async {
@@ -214,7 +224,7 @@ class _AjustesPageState extends State<AjustesPage> {
               Text(
                 'Tudo fica só neste celular: nenhum servidor recebe seus valores. O app nunca pede a senha do banco nem o seu CPF. '
                 'Ele só busca na internet a Selic (Banco Central), a inflação (IBGE) e as atualizações do app. '
-                'Quando você compartilha um comprovante com o Plantio, ele é lido aqui no celular e não fica guardado. '
+                'Quando você compartilha um comprovante com o Plantio, ele é lido aqui no celular e não fica guardado: das suas correções, o app guarda só onde fica cada campo. '
                 'O leitor é do Google (ML Kit), que recebe só dados técnicos de uso, como o modelo do aparelho e o tempo de leitura, nunca a imagem nem o texto. '
                 'O app trava com a senha do celular depois de 5 minutos parado, e os avisos na tela bloqueada não mostram valores.',
                 style: TextStyle(fontSize: 16, color: P.texto),
@@ -232,6 +242,16 @@ class _AjustesPageState extends State<AjustesPage> {
                 trailing: _checking ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 3)) : const Icon(Icons.system_update_outlined),
                 onTap: _checking || !Native.available ? null : _update,
               ),
+              if (!s.store.aprendido.vazio) ...[
+                const Divider(),
+                ListTile(
+                  minTileHeight: 64,
+                  title: const Text('Esquecer o que aprendi dos comprovantes'),
+                  subtitle: const Text('Se o app estiver lendo um campo errado por causa de uma correção antiga.', style: TextStyle(fontSize: 15)),
+                  trailing: const Icon(Icons.cleaning_services_outlined),
+                  onTap: _esquecer,
+                ),
+              ],
               const Divider(),
               ListTile(
                 minTileHeight: 64,

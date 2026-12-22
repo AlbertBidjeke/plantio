@@ -164,7 +164,7 @@ class _TituloCard extends StatelessWidget {
               Text(money0(liquido ? snap.net : snap.gross), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.marinho)),
             ]),
             const SizedBox(height: 2),
-            Text('${t.rendeComo}${t.vencimento == null ? '' : ' · vence ${monthShort(t.vencimento!)}'}${t.isento ? ' · sem IR' : ''}',
+            Text('${t.rendeComo}${t.vencimento == null ? '' : ' · vence ${monthShort(t.vencimento!)}'}${c.calcs[t.id]!.irLongoPrazo(c.hoje) == 0 ? ' · sem IR' : ''}',
                 style: const TextStyle(fontSize: 16, color: P.apagado)),
             if (alerta != null)
               Padding(padding: const EdgeInsets.only(top: 4), child: Text(alerta, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: P.douradoTexto))),

@@ -3,6 +3,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../conferencia.dart';
 import '../format.dart';
 import '../model.dart';
 import '../theme.dart';
@@ -17,6 +18,7 @@ class TituloDraft {
   final nome = TextEditingController();
   String? vencimento;
   int? metaId;
+  bool emissaoAntiga = false; // LCI/LCA de 2026 comprada de outra pessoa
   bool nomeEditado = false;
 
   TituloDraft();
@@ -27,6 +29,7 @@ class TituloDraft {
       ..indexador = t.indexador
       ..vencimento = t.vencimento
       ..metaId = t.metaId
+      ..emissaoAntiga = t.emissaoAntiga
       ..nomeEditado = true;
     d.taxa.text = t.taxa == null ? '' : t.taxa!.toStringAsFixed(t.taxa == t.taxa!.roundToDouble() ? 0 : 2).replaceAll('.', ',');
     d.banco.text = t.instituicao ?? '';
@@ -85,6 +88,7 @@ class TituloDraft {
         'instituicao': banco.text.trim().isEmpty ? null : banco.text.trim(),
         'vencimento': precisaVencimento ? vencimento : null,
         'meta_id': metaId,
+        'emissao_antiga': produto == 'lci_lca' && emissaoAntiga,
       };
 
   void dispose() {
@@ -102,7 +106,11 @@ class TituloForm extends StatefulWidget {
   final double? selicMeta;
   /// Avisa a tela de fora a cada mudança (a prévia da renda depende da taxa e do tipo).
   final VoidCallback? onChanged;
-  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.onChanged});
+  /// Inflação de 12 meses (0,045). Com ela e a Selic, avisa se a taxa está muito acima do mercado. null: não avisa.
+  final double? ipca12m;
+  /// Quando o dinheiro foi aplicado (a aplicação mais nova, ao editar): LCI e LCA de 2027 em diante pagam imposto.
+  final String? aplicadoEm;
+  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.ipca12m, this.aplicadoEm, this.onChanged});
   @override
   State<TituloForm> createState() => _TituloFormState();
 }
@@ -143,6 +151,37 @@ class _TituloFormState extends State<TituloForm> {
       for (final x in v)
         (switch (d.indexador) { 'cdi' => '${plainNumber(x)}%', 'ipca' => '+${plainNumber(x)}%', _ => '${plainNumber(x)}%' }, plainNumber(x)),
     ];
+  }
+
+  /// Na hora de registrar: a taxa está muito acima do que se costuma ver?
+  Widget? _avisoTaxa() {
+    final selic = widget.selicMeta, ipca = widget.ipca12m;
+    if (selic == null || ipca == null) return null;
+    final a = taxaAlta(d.produto, d.indexador, parseRate(d.taxa.text), selicMeta: selic, ipca12m: ipca);
+    if (a == null) return null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: P.avisoFundo, border: Border.all(color: a.suspeita ? P.vermelho : P.avisoBorda), borderRadius: BorderRadius.circular(14)),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, size: 28, color: a.suspeita ? P.vermelho : P.douradoTexto),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(a.suspeita ? 'Esta taxa não parece real' : 'Taxa bem acima do comum', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.tinta)),
+              const SizedBox(height: 4),
+              Text(
+                a.suspeita
+                    ? 'Confira se digitou certo. Se foi isso mesmo que ofereceram, desconfie: pode ser golpe.'
+                    : 'Juros altos são o preço do risco. Fique bem abaixo do limite do FGC neste banco e use só dinheiro que pode esperar.',
+                style: const TextStyle(fontSize: 16, color: P.texto),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
   }
 
   void _nome() {
@@ -194,6 +233,18 @@ class _TituloFormState extends State<TituloForm> {
           onChanged: (_) => setState(() {}),
         ),
         QuickValues(controller: d.taxa, options: _atalhosTaxa(), onPicked: () => setState(() {})),
+        ?_avisoTaxa(),
+      ],
+      if (d.produto == 'lci_lca' && (widget.aplicadoEm ?? '').compareTo(lciPagaDesde) >= 0) ...[
+        const SizedBox(height: 14),
+        const Text('LCI e LCA emitidas a partir de 2027 pagam 5% de imposto sobre o rendimento.', style: TextStyle(fontSize: 16, color: P.apagado)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: d.emissaoAntiga,
+          onChanged: (v) => setState(() => d.emissaoAntiga = v),
+          title: const Text('Foi emitida até 2026', style: TextStyle(fontSize: 18)),
+          subtitle: const Text('Só se você comprou de outra pessoa, pela corretora. Essa continua sem imposto.', style: TextStyle(fontSize: 15)),
+        ),
       ],
       if (d.produto == 'tesouro_reserva')
         const Padding(

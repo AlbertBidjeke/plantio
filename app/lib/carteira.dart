@@ -10,9 +10,6 @@ import 'model.dart';
 /// Limite do FGC por banco (CDB e LCI/LCA somados).
 const fgcLimit = 250000.0;
 
-/// IR de longo prazo, usado na renda mensal (o dinheiro que fica mais de 2 anos paga 15%).
-const longTermIr = 0.15;
-
 enum MetaStatus { concluida, noRitmo, atrasada, semPrazo }
 
 class MetaInfo {
@@ -62,8 +59,11 @@ class Carteira {
   double netMonthlyRate(Titulo t) {
     if (vencido(t)) return 0; // venceu: o dinheiro parou de render até ser reaplicado
     final r = curves.monthlyRate(t.indexador, t.taxa);
-    return t.isento ? r : r * (1 - longTermIr);
+    return r * (1 - calcs[t.id]!.irLongoPrazo(hoje));
   }
+
+  /// O mesmo, para um dinheiro novo aplicado em [data] num título que já existe.
+  double netMonthlyRateNova(Titulo t, String data) => vencido(t) ? 0 : curves.monthlyRate(t.indexador, t.taxa) * (1 - (t.irFixo(data) ?? longTermIr));
 
   /// Quanto o dinheiro rende por mês, já sem o imposto de longo prazo.
   double rendaMensal() => d.titulos.fold(0.0, (a, t) => a + snapOf(t).gross * netMonthlyRate(t));
@@ -193,6 +193,15 @@ class Carteira {
     return [for (final e in byBank.entries) FgcBank(names[e.key]!, e.value)]..sort((a, b) => b.value.compareTo(a.value));
   }
 
+  /// Como fica o banco no FGC se entrarem mais [valor] reais nele. null: sem banco, ou longe do limite (menos de 80%).
+  FgcBank? fgcCom(String? banco, double valor) {
+    final nome = (banco ?? '').trim();
+    if (nome.isEmpty || valor <= 0) return null;
+    final atual = fgc().where((b) => b.name.toLowerCase() == nome.toLowerCase()).firstOrNull;
+    final x = FgcBank(atual?.name ?? nome, (atual?.value ?? 0) + valor);
+    return x.share < 0.8 ? null : x;
+  }
+
   /// Títulos que vencem nos próximos [days] dias, ou que já venceram e ainda têm dinheiro, do mais próximo.
   List<Titulo> vencendo({int days = 30}) {
     final limit = addDays(hoje, days);
@@ -206,7 +215,7 @@ class Carteira {
   List<(Titulo, int)> irSoon({int days = 15}) {
     final out = <(Titulo, int)>[];
     for (final t in d.titulos) {
-      if (t.isento || snapOf(t).gross <= 0.005) continue;
+      if (!t.tabelaRegressiva || snapOf(t).gross <= 0.005) continue;
       int? best;
       for (final date in calcs[t.id]!.openLotDates(hoje)) {
         final n = daysToNextIrBracket(daysBetween(date, hoje));

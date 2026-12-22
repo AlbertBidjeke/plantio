@@ -124,3 +124,22 @@ Future<bool> confereValor(BuildContext context, int cents, List<Mov> movs, {int?
           : 'É $quanto do que você costuma aplicar, cerca de ${money(costume / 100)}. Confira se os zeros e a vírgula estão certos.';
   return confirm(context, '${money(cents / 100, always: true)}, é isso mesmo?', texto, yes: 'Está certo', no: 'Corrigir');
 }
+
+/// Quanto uma taxa passa do que se costuma ver: [suspeita] é tão alta que só pode ser golpe ou erro de digitação.
+typedef TaxaAlta = ({bool suspeita});
+
+/// Compara a taxa de um CDB, LCI ou LCA com os juros de hoje. null: normal (ou Tesouro, que quem define é o governo).
+/// [selicMeta] e [ipca12m] ao ano (0,1375 = 13,75%). São réguas largas de propósito: avisar demais ensina a ignorar.
+TaxaAlta? taxaAlta(String produto, String indexador, double? taxa, {required double selicMeta, required double ipca12m}) {
+  if (taxa == null || (produto != 'cdb' && produto != 'lci_lca')) return null;
+  final lci = produto == 'lci_lca'; // paga menos imposto: a mesma taxa vale mais
+  final selic = selicMeta * 100;
+  final juroReal = ((1 + selicMeta) / (1 + ipca12m) - 1) * 100;
+  final (limite, absurdo) = switch (indexador) {
+    'cdi' => (lci ? 105.0 : 125.0, 180.0),
+    'pre' => (selic + (lci ? 1 : 3.5), selic * 1.8),
+    'ipca' => (juroReal + (lci ? 0.5 : 2.5), juroReal + 9),
+    _ => (double.infinity, double.infinity),
+  };
+  return taxa <= limite ? null : (suspeita: taxa >= absurdo);
+}

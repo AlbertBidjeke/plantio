@@ -75,7 +75,7 @@ void main() {
     expect(t.vencimento, isNull);
     expect(t.tesouro, isTrue);
     expect(t.temFgc, isFalse);
-    expect(t.isento, isFalse);
+    expect(t.tabelaRegressiva, isTrue);
     await expectLater(s.createTitulo({'nome': 'X', 'produto': 'tesouro_reserva', 'indexador': 'cdi', 'taxa': 100}, date: '2026-06-01', cents: 100_00),
         throwsA(isA<StoreError>()));
     // quem já tinha poupança (cópia antiga) não perde o registro
@@ -114,6 +114,22 @@ void main() {
       expect((d.metas.single.alvoCents, d.metas.single.prazo), (30000_00, '2026-01'));
     }
     await expectLater(s.confereValor(movId: 999), throwsA(isA<StoreError>()));
+  });
+
+  test('LCI emitida até 2026: a marca é guardada, vai na cópia e pode ser tirada', () async {
+    final s = await novo();
+    Map<String, Object?> lci(bool antiga) => cdb({'produto': 'lci_lca', 'taxa': 92, 'emissao_antiga': antiga});
+    final id = await s.createTitulo(lci(true), date: '2026-01-05', cents: 1000_00);
+    bool marca(Store x) => x.toAppData(selic: const [], ipca: const {}).titulo(x == s ? id : x.toAppData(selic: const [], ipca: const {}).titulos.single.id)!.emissaoAntiga;
+    expect(marca(s), isTrue);
+    final outro = Store(MemoryStorage(), today: () => hoje);
+    await outro.replaceAll(s.exportJson());
+    expect(marca(outro), isTrue);
+    await s.updateTitulo(id, lci(false));
+    expect(marca(s), isFalse);
+    // num CDB a marca não existe
+    await s.updateTitulo(id, cdb({'emissao_antiga': true}));
+    expect(marca(s), isFalse);
   });
 
   test('desfazer: volta a última mudança, também no arquivo; se algo mudou depois, não desfaz', () async {

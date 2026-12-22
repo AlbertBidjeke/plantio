@@ -69,7 +69,7 @@ dart run tool/taxas.dart                                  # refaz assets/taxas.j
 - **IPCA+**: inflação do mês do IBGE espalhada pelos dias úteis; o último mês conhecido vale para os seguintes.
 - **Tesouro Reserva**: 100% da Selic do dia, sem vencimento obrigatório (resgate a qualquer hora pelo Pix); IR como o Tesouro.
 - A poupança saiu das opções; títulos de poupança de cópias antigas continuam sendo lidos e calculados.
-- **IR** regressivo (22,5% → 15%) e **IOF** nos 30 primeiros dias; LCI/LCA isentas.
+- **IR** regressivo (22,5% → 15%) e **IOF** nos 30 primeiros dias; LCI/LCA isentas se aplicadas até 31/12/2026 e com 5% a partir de 2027 (Lei 15.588/2026).
 - **Resgates** saem das aplicações mais antigas primeiro. Ao "Conferir com o extrato", o app ajusta o
   saldo e passa a contar dali.
 - **Renda por mês** = quanto a carteira rende por mês hoje, já sem o IR de longo prazo.

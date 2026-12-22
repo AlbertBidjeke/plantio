@@ -12,7 +12,25 @@ class Comprovante {
   final String? ano;
   /// Parece um resgate, não uma aplicação.
   final bool resgate;
-  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.ano, this.resgate = false});
+  /// O texto lido, para aprender com a correção da pessoa. Só na memória: nunca é gravado.
+  final String texto;
+  /// Os campos achados por uma correção anterior (ver aprendizado.dart).
+  final Set<String> aprendidos;
+  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.ano, this.resgate = false, this.texto = '', this.aprendidos = const {}});
+
+  Comprovante com({int? cents, String? data, String? indexador, double? taxa, String? vencimento, String? banco, required Set<String> aprendidos}) => Comprovante(
+        cents: cents ?? this.cents,
+        data: data ?? this.data,
+        produto: produto,
+        indexador: indexador ?? this.indexador,
+        taxa: taxa ?? this.taxa,
+        vencimento: vencimento ?? this.vencimento,
+        banco: banco ?? this.banco,
+        ano: ano,
+        resgate: resgate,
+        texto: texto,
+        aprendidos: aprendidos,
+      );
 
   bool get vazio => cents == null && produto == null;
 }
@@ -64,8 +82,22 @@ const _meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 final _dataNum = RegExp(r'(?<!\d)(\d{2})\s?[/.-]\s?(\d{2})\s?[/.-]\s?(\d{4}|\d{2})(?!\d)');
 final _dataExt = RegExp(r'(?<!\d)(\d{1,2})[ºo]?\s*(?:de\s+|/)?(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-z]*\.?,?\s*(?:de\s+|/)?(\d{4})(?!\d)');
 
-/// As datas de uma linha (já sem acento), em AAAA-MM-DD.
-List<String> _datas(String l) {
+/// As linhas do comprovante, como estão no papel (no máximo 400).
+List<String> linhasDe(String texto) => [for (final l in texto.replaceAll('\u00A0', ' ').split(RegExp(r'[\r\n]+'))) if (l.trim().isNotEmpty) l.trim()].take(400).toList();
+
+/// Os bancos conhecidos citados num texto já sem acento.
+Set<String> bancosEm(String t) => {for (final MapEntry(key: r, value: n) in _bancos.entries) if (r.hasMatch(t)) n};
+
+/// Os valores em reais de uma linha (já sem acento): onde começam e quanto são, em centavos.
+List<(int, int)> valoresEm(String l) => [
+      for (final m in [..._reais.allMatches(l), if (!l.contains(r'$')) ..._numero.allMatches(l)])
+        if (parseCents(m[1]!) case final c? when c > 0) (m.start, c),
+    ];
+
+List<String> _datas(String l) => [for (final x in datasEm(l)) x.$2];
+
+/// As datas de uma linha (já sem acento): onde começam e a data em AAAA-MM-DD.
+List<(int, String)> datasEm(String l) {
   final out = <(int, String)>[];
   void add(int pos, String d, int m, String a) {
     final iso = parseDateBr('$d/$m/${a.length == 2 ? '20$a' : a}');
@@ -79,7 +111,7 @@ List<String> _datas(String l) {
     add(x.start, x[1]!, _meses.indexOf(x[2]!) + 1, x[3]!);
   }
   out.sort((a, b) => a.$1.compareTo(b.$1));
-  return [for (final x in out) x.$2];
+  return out;
 }
 
 final _reais = RegExp(r'r\s?\$\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d+(?:,\d{2})?)(?![\d,%])');
@@ -89,7 +121,7 @@ final _valorNao = RegExp(r'saldo|rendiment|rentabil|\btaxa|\biof\b|imposto|\bir\
 
 /// Lê o texto de um comprovante (uma linha por linha do papel). [hoje] em AAAA-MM-DD.
 Comprovante lerComprovante(String texto, {required String hoje}) {
-  final originais = [for (final l in texto.replaceAll('\u00A0', ' ').split(RegExp(r'[\r\n]+'))) if (l.trim().isNotEmpty) l.trim()].take(400).toList();
+  final originais = linhasDe(texto);
   final ls = [for (final l in originais) semAcento(l)];
   final tudo = ls.join('\n');
 
@@ -168,17 +200,18 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
       if (m == null) continue;
       var v = originais[i].substring(m.end).trim();
       if (v.isEmpty && i + 1 < originais.length) v = originais[i + 1];
-      banco = _nomeBanco(v);
+      banco = nomeBanco(v);
       if (banco != null) break;
     }
     if (banco == null) {
-      final vistos = {for (final MapEntry(key: r, value: n) in _bancos.entries) if (r.hasMatch(tudo)) n};
+      final vistos = bancosEm(tudo);
       if (vistos.length == 1) banco = vistos.first;
     }
   }
 
   final aplicou = RegExp(r'aplica|investi|compra').hasMatch(tudo);
   return Comprovante(
+    texto: texto,
     cents: achados.length == 1 ? achados.first : null,
     data: data,
     produto: produto,
@@ -193,7 +226,7 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
 }
 
 /// O nome do emissor como a pessoa conhece; sem CNPJ, sem "S.A.".
-String? _nomeBanco(String v) {
+String? nomeBanco(String v) {
   final n = semAcento(v);
   for (final MapEntry(key: r, value: nome) in _bancos.entries) {
     if (r.hasMatch(n)) return nome;

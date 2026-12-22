@@ -3,6 +3,8 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../aprendizado.dart';
+import '../calc.dart';
 import '../carteira.dart';
 import '../comprovante.dart';
 import '../conferencia.dart';
@@ -33,6 +35,7 @@ class _AportePageState extends State<AportePage> {
   final _draft = TituloDraft();
   late String _data = widget.s.data!.hoje;
   int? _titulo; // null: título novo
+  Corrigido? _aberto; // como os campos estavam ao abrir o comprovante: só ensina o que a pessoa mudou
   bool _busy = false;
 
   @override
@@ -46,7 +49,10 @@ class _AportePageState extends State<AportePage> {
     }
     _titulo = widget.tituloId ?? ultima?.tituloId;
     final lido = widget.lido;
-    if (lido != null) _preenche(lido);
+    if (lido != null) {
+      _preenche(lido);
+      _aberto = _campos();
+    }
   }
 
   @override
@@ -56,6 +62,42 @@ class _AportePageState extends State<AportePage> {
     _draft.dispose();
     super.dispose();
   }
+
+  Corrigido _campos() => (
+        cents: parseCents(_valor.text),
+        data: _data,
+        vencimento: _titulo == null && _draft.precisaVencimento ? _draft.vencimento : null,
+        taxa: _titulo == null && _draft.precisaTaxa ? parseRate(_draft.taxa.text) : null,
+        indexador: _titulo == null && _draft.precisaTaxa ? _draft.indexador : null,
+        banco: _titulo == null && !_draft.tesouro ? _draft.banco.text.trim() : null,
+      );
+
+  /// Depois de salvar: o que a pessoa corrigiu ensina a ler o próximo comprovante igual. Devolve o que foi aprendido.
+  Future<Set<String>> _aprende() async {
+    final lido = widget.lido, antes = _aberto;
+    if (lido == null || antes == null) return const {};
+    final c = _campos();
+    try {
+      final s = widget.s;
+      final (novo, campos) = aprende(s.store.aprendido, lido, (
+        cents: c.cents == antes.cents ? null : c.cents,
+        data: c.data == antes.data ? null : c.data,
+        vencimento: c.vencimento == antes.vencimento ? null : c.vencimento,
+        taxa: c.taxa == antes.taxa && c.indexador == antes.indexador ? null : c.taxa,
+        indexador: c.indexador,
+        banco: c.banco == antes.banco ? null : c.banco,
+      ));
+      if (campos.isEmpty || await s.run(() => s.store.guardaAprendido(novo)) != null) return const {};
+      return campos;
+    } catch (_) {
+      return const {}; // aprender é um extra: nunca atrapalha o aporte, que já foi salvo
+    }
+  }
+
+  static const _nomeCampo = {'valor': 'o valor', 'data': 'a data', 'vencimento': 'o vencimento', 'taxa': 'a taxa', 'banco': 'o banco'};
+
+  /// "o valor, a data e a taxa"
+  static String _lista(List<String> l) => l.length < 2 ? l.join() : '${l.sublist(0, l.length - 1).join(', ')} e ${l.last}';
 
   void _preenche(Comprovante x) {
     final hoje = widget.s.data!.hoje;
@@ -96,7 +138,7 @@ class _AportePageState extends State<AportePage> {
 
   Widget _lido(Comprovante x) {
     final falta = _falta(x);
-    final lista = falta.length < 2 ? falta.join() : '${falta.sublist(0, falta.length - 1).join(', ')} e ${falta.last}';
+    final sei = [for (final e in _nomeCampo.entries) if (x.aprendidos.contains(e.key)) e.value];
     return Box(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
       child: Row(children: [
@@ -107,9 +149,10 @@ class _AportePageState extends State<AportePage> {
             Text(x.vazio ? 'Não entendi este comprovante' : 'Li o seu comprovante', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.tinta)),
             const SizedBox(height: 4),
             Text(
-              x.vazio ? 'Preencha os campos abaixo.' : 'Confira tudo antes de salvar.${falta.isEmpty ? '' : ' Não achei $lista: preencha abaixo.'}',
+              x.vazio ? 'Preencha os campos abaixo.' : 'Confira tudo antes de salvar.${falta.isEmpty ? '' : ' Não achei ${_lista(falta)}: preencha abaixo.'}',
               style: const TextStyle(fontSize: 16, color: P.texto),
             ),
+            if (sei.isNotEmpty) Text('Achei ${_lista(sei)} pelas suas correções anteriores.', style: const TextStyle(fontSize: 16, color: P.verde)),
             if (_repetido()) ...[
               const SizedBox(height: 6),
               const Text('Já existe um aporte com este valor nesta data. Será o mesmo?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: P.douradoTexto)),
@@ -133,15 +176,37 @@ class _AportePageState extends State<AportePage> {
     if (_titulo != null) {
       final t = widget.s.data!.titulo(_titulo!);
       if (t == null) return null;
-      rate = c.netMonthlyRate(t);
+      rate = c.netMonthlyRateNova(t, _data);
     } else {
       final j = _draft.toJson();
       final taxa = j['taxa'] as double?;
       if (_draft.precisaTaxa && taxa == null) return null;
       final r = c.curves.monthlyRate(_draft.indexador, taxa);
-      rate = (_draft.produto == 'lci_lca' || _draft.produto == 'poupanca') ? r : r * (1 - longTermIr);
+      rate = r * (1 - (irFixoDe(_draft.produto, _data, emissaoAntiga: _draft.emissaoAntiga) ?? longTermIr));
     }
     return (antes + cents / 100 * rate, cents / 100 * rate);
+  }
+
+  /// Antes de salvar: este aporte deixa o banco perto ou acima do limite do FGC?
+  Widget? _avisoFgc(Carteira c) {
+    final cents = parseCents(_valor.text);
+    final t = _titulo == null ? null : widget.s.data!.titulo(_titulo!);
+    final produto = t?.produto ?? _draft.produto;
+    if (cents == null || (produto != 'cdb' && produto != 'lci_lca')) return null;
+    final b = c.fgcCom(t == null ? _draft.banco.text : t.instituicao, cents / 100);
+    if (b == null) return null;
+    final passa = b.value > fgcLimit;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: Discreet(
+        builder: (_) => Notice(
+          icon: Icons.shield_outlined,
+          title: passa ? 'Passa do limite do FGC' : 'Fica perto do limite do FGC',
+          text: 'Com este aporte, ${b.name} fica com ${money0(b.value)}. O FGC garante até R\$ 250 mil por banco. '
+              '${passa ? 'O que passar disso (${money0(b.value - fgcLimit)}) fica sem garantia. Prefira outro banco ou o Tesouro.' : 'Os juros também contam: no próximo, prefira outro banco ou o Tesouro.'}',
+        ),
+      ),
+    );
   }
 
   Future<void> _save() async {
@@ -166,10 +231,15 @@ class _AportePageState extends State<AportePage> {
       err = await s.run(() => s.store.addMov(_titulo!, type: 'aplicacao', date: _data, cents: cents));
     }
     if (!mounted) return;
-    setState(() => _busy = false);
-    if (err != null) return showMsg(context, err);
+    if (err != null) {
+      setState(() => _busy = false);
+      return showMsg(context, err);
+    }
+    final sei = await _aprende();
+    if (!mounted) return;
     Navigator.pop(context);
-    showMsg(context, 'Aporte salvo. Mais uma semente plantada!', cena: Cena.comemorando);
+    final nomes = _lista([for (final e in _nomeCampo.entries) if (sei.contains(e.key)) e.value]);
+    showMsg(context, sei.isEmpty ? 'Aporte salvo. Mais uma semente plantada!' : 'Aporte salvo. Aprendi onde fica $nomes neste tipo de comprovante.', cena: Cena.comemorando);
   }
 
   /// O valor do último aporte (quem aplica o mesmo todo mês acerta com um toque) e valores redondos.
@@ -227,7 +297,9 @@ class _AportePageState extends State<AportePage> {
           ),
           if (_titulo == null) ...[
             const SizedBox(height: 12),
-            Box(child: TituloForm(draft: _draft, metas: d.metas, hoje: d.hoje, selicMeta: c.curves.selicMetaNow(), onChanged: () => setState(() {}))),
+            Box(child: TituloForm(draft: _draft, metas: d.metas, hoje: d.hoje, selicMeta: c.curves.selicMetaNow(),
+                // só para aplicação recente: as antigas eram de outra Selic
+                ipca12m: daysBetween(_data, d.hoje) <= 60 ? ipca12m(d.ipca) : null, aplicadoEm: _data, onChanged: () => setState(() {}))),
             if (_pedeSaldo) ...[
               const SizedBox(height: 16),
               MoneyField(
@@ -255,6 +327,7 @@ class _AportePageState extends State<AportePage> {
               ),
             ),
           ],
+          ?_avisoFgc(c),
           const SizedBox(height: 24),
           FilledButton(onPressed: _busy ? null : _save, child: _busy ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3)) : const Text('Salvar aporte')),
         ]),

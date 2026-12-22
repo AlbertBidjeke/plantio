@@ -6,15 +6,17 @@ import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'comprovante.dart';
+import 'aprendizado.dart';
 import 'config.dart';
 import 'exemplo.dart';
 import 'format.dart';
 import 'native.dart';
 import 'screens/aporte.dart';
 import 'screens/carteira_page.dart';
+import 'screens/comparar.dart';
 import 'screens/inicio.dart';
 import 'screens/boas_vindas.dart';
+import 'screens/dicas_page.dart';
 import 'screens/metas_page.dart';
 import 'screens/renda_page.dart';
 import 'state.dart';
@@ -247,7 +249,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       showMsg(context, erro);
       return true;
     }
-    final lido = lerComprovante(texto ?? '', hoje: s.data!.hoje);
+    final lido = lerComOAprendido(texto ?? '', s.store.aprendido, hoje: s.data!.hoje);
     if (lido.resgate) {
       setState(() => _tab = 1);
       showMsg(context, 'Parece um resgate. Abra o título na carteira e toque em Resgatar.');
@@ -296,6 +298,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       CarteiraPage(s),
       MetasPage(s),
       RendaPage(s),
+      DicasPage(hoje: s.data!.hoje, onComparar: () => openComparar(context, s)),
     ];
     return Scaffold(
       body: SafeArea(bottom: false, child: IndexedStack(index: _tab, children: pages)),
@@ -317,6 +320,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           NavigationDestination(icon: Icon(Icons.account_balance_wallet_outlined), selectedIcon: Icon(Icons.account_balance_wallet), label: 'Carteira'),
           NavigationDestination(icon: Icon(Icons.track_changes_outlined), selectedIcon: Icon(Icons.track_changes), label: 'Metas'),
           NavigationDestination(icon: Icon(Icons.spa_outlined), selectedIcon: Icon(Icons.spa), label: 'Renda'),
+          NavigationDestination(icon: Icon(Icons.lightbulb_outline), selectedIcon: Icon(Icons.lightbulb), label: 'Dicas'),
         ],
       ),
     );

@@ -64,7 +64,7 @@ try {
     # só o que é do projeto: o repositório é público, então extratos, planilhas e outros arquivos soltos na pasta nunca entram
     git add -A -- app publicar.ps1 criar-chave.ps1 .gitignore COMO-CONFIGURAR.md
     if ($LASTEXITCODE) { throw 'Não consegui preparar o código para o GitHub.' }
-    git commit -m "Versão ${Versao}: $Novidades" -m "Co-Authored-By: Claude Code <noreply@anthropic.com>" | Out-Null
+    git commit -m "Versão ${Versao}: $Novidades" -m "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>" | Out-Null
     git push
     gh release create "v$Versao" (Join-Path $out 'Plantio-arm64.apk') (Join-Path $out 'Plantio-armv7.apk') `
         --repo $repo --title "Versão $Versao" --notes $Novidades

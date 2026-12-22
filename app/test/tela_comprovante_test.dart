@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:plantio/comprovante.dart';
+import 'package:plantio/aprendizado.dart';
 import 'package:plantio/screens/aporte.dart';
 import 'package:plantio/state.dart';
 import 'package:plantio/storage.dart';
@@ -30,7 +30,7 @@ Future<void> abre(WidgetTester t, AppState s, String texto) async {
     supportedLocales: const [Locale('pt', 'BR')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
     theme: buildTheme(),
-    home: AportePage(s, lido: lerComprovante(texto, hoje: hoje)),
+    home: AportePage(s, lido: lerComOAprendido(texto, s.store.aprendido, hoje: hoje)),
   ));
   await t.pump();
 }
@@ -58,6 +58,22 @@ void main() {
     expect(find.text('Que tipo de título?'), findsNothing);
     expect(find.textContaining('Já existe um aporte com este valor'), findsOneWidget);
     expect(find.textContaining('Não achei'), findsNothing);
+  });
+
+  testWidgets('a correção ensina: o próximo comprovante igual já vem certo', (t) async {
+    final s = (await t.runAsync(estado))!;
+    String papel(String v, String d) => 'Tesouro Selic 2031\nCorretora Lua Nova\nMontante plantado: R\$ $v\nTotal com bônus: R\$ 9.999,00\nData da operação $d';
+    await abre(t, s, papel('1.800,00', '20/12/2026')); // dois valores sem rótulo conhecido: o app não escolhe
+    expect(find.textContaining('Não achei o valor'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, '1.800,00');
+    await t.tap(find.text('Salvar aporte'));
+    await t.pumpAndSettle();
+    expect(s.data!.movs.last.cents, 1800_00);
+    expect(s.store.aprendido.regras.single.rotulo, 'montante plantado');
+    await t.pumpWidget(const SizedBox());
+    await abre(t, s, papel('2.300,00', '21/12/2026'));
+    expect(find.widgetWithText(TextField, '2.300,00'), findsOneWidget);
+    expect(find.textContaining('Achei o valor pelas suas correções'), findsOneWidget);
   });
 
   testWidgets('comprovante que não deu para entender: campos vazios', (t) async {

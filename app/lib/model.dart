@@ -53,12 +53,19 @@ class Pessoa {
       );
 }
 
+/// Lei 15.588/2026, arts. 36 e 38: LCI e LCA emitidas a partir desta data pagam 5% sobre o rendimento, em qualquer prazo.
+/// As emitidas e pagas antes continuam isentas, mesmo se forem compradas de outra pessoa depois.
+const lciPagaDesde = '2027-01-01';
+const irLci = 0.05;
+
 class Titulo {
   final int id;
   final String nome, produto, indexador;
   final double? taxa;
   final String? instituicao, vencimento;
   final int? metaId;
+  /// LCI/LCA comprada de outra pessoa (mercado secundário) a partir de 2027, mas emitida até 2026: continua isenta.
+  final bool emissaoAntiga;
   const Titulo({
     required this.id,
     required this.nome,
@@ -68,10 +75,14 @@ class Titulo {
     this.instituicao,
     this.vencimento,
     this.metaId,
+    this.emissaoAntiga = false,
   });
 
-  /// LCI e LCA (e a poupança de títulos antigos) não pagam imposto de renda.
-  bool get isento => produto == 'lci_lca' || produto == 'poupanca';
+  /// CDB e Tesouro: imposto que cai com o tempo (22,5% a 15%) e IOF nos primeiros 30 dias.
+  bool get tabelaRegressiva => irFixo('') == null;
+
+  /// O imposto que não depende do prazo, para o dinheiro aplicado em [data]: 0 (isento) ou 5%. null: tabela regressiva.
+  double? irFixo(String data) => irFixoDe(produto, data, emissaoAntiga: emissaoAntiga);
 
   /// Garantido pelo FGC (até R$ 250 mil por banco): CDB e LCI/LCA. Tesouro é do governo.
   bool get temFgc => produto == 'cdb' || produto == 'lci_lca' || produto == 'poupanca';
@@ -102,8 +113,15 @@ class Titulo {
         instituicao: j['instituicao'] as String?,
         vencimento: j['vencimento'] as String?,
         metaId: j['meta_id'] as int?,
+        emissaoAntiga: j['emissao_antiga'] == true,
       );
 }
+
+double? irFixoDe(String produto, String data, {bool emissaoAntiga = false}) => switch (produto) {
+      'poupanca' => 0,
+      'lci_lca' => emissaoAntiga || data.compareTo(lciPagaDesde) < 0 ? 0 : irLci,
+      _ => null,
+    };
 
 /// Aplicação, resgate ou saldo informado (o saldo do extrato corrige a conta a partir daquela data).
 class Mov {

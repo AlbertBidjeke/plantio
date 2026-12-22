@@ -70,6 +70,7 @@ class _Body extends StatelessWidget {
           final snap = c.snapOf(t);
           final mensal = snap.gross * c.netMonthlyRate(t);
           final dates = calc.openLotDates(d.hoje);
+          final lciPaga = dates.any((x) => (t.irFixo(x) ?? 0) > 0);
           final ir = c.irSoon(days: 400).where((x) => x.$1.id == t.id).firstOrNull;
           return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
             Text('${t.tipoNome} · ${t.rendeComo}', style: const TextStyle(fontSize: 18, color: P.texto)),
@@ -89,13 +90,13 @@ class _Body extends StatelessWidget {
                 const SizedBox(height: 8),
                 KV('Você aplicou', money(snap.invested)),
                 KV('Rendeu até hoje', money(snap.earnings), color: snap.earnings >= 0 ? P.verde : P.vermelho),
-                if (!t.isento) KV('Imposto se sacar hoje', money(snap.tax)),
+                if (t.tabelaRegressiva || lciPaga) KV('Imposto se sacar hoje', money(snap.tax)),
                 KV('Se sacar hoje, recebe', money(snap.net), bold: true),
                 const Divider(height: 24),
                 KV('Rende por mês, já sem imposto', money(mensal), bold: true, color: P.douradoTexto),
               ]),
             ),
-            if (!t.isento && dates.isNotEmpty) ...[
+            if (t.tabelaRegressiva && dates.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
                 ir == null
@@ -105,10 +106,16 @@ class _Body extends StatelessWidget {
                 style: const TextStyle(fontSize: 16, color: P.apagado),
               ),
             ],
-            if (t.isento)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('Este título não paga imposto de renda.', style: TextStyle(fontSize: 16, color: P.apagado)),
+            if (!t.tabelaRegressiva)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  !lciPaga
+                      ? 'Este título não paga imposto de renda.'
+                      : 'O que você aplicou a partir de 2027 paga 5% de imposto sobre o rendimento, em qualquer prazo.'
+                          '${dates.any((x) => t.irFixo(x) == 0) ? ' O que aplicou antes continua sem imposto.' : ''}',
+                  style: const TextStyle(fontSize: 16, color: P.apagado),
+                ),
               ),
             if (calc.needsBalance()) ...[
               const SizedBox(height: 16),
@@ -301,7 +308,12 @@ class _EditTituloState extends State<_EditTitulo> {
         appBar: AppBar(title: const Text('Editar título')),
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
-            Box(child: TituloForm(draft: _draft, metas: widget.s.data!.metas, hoje: widget.s.data!.hoje)),
+            Box(child: TituloForm(
+              draft: _draft,
+              metas: widget.s.data!.metas,
+              hoje: widget.s.data!.hoje,
+              aplicadoEm: [for (final m in widget.s.data!.movs) if (m.tituloId == widget.t.id && m.tipo == 'aplicacao') m.data].fold<String>('', (a, b) => a.compareTo(b) > 0 ? a : b),
+            )),
             const SizedBox(height: 20),
             FilledButton(onPressed: _busy ? null : _save, child: const Text('Salvar')),
           ]),

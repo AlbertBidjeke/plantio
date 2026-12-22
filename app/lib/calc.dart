@@ -24,6 +24,9 @@ double irRate(int days) {
   return 0.15;
 }
 
+/// IR de longo prazo, usado na renda mensal (o dinheiro que fica mais de 2 anos paga 15%).
+const longTermIr = 0.15;
+
 /// Quantos dias faltam para a aplicação cair na próxima faixa do IR (null: já está nos 15%).
 int? daysToNextIrBracket(int days) {
   for (final limit in [180, 360, 720]) {
@@ -169,6 +172,25 @@ class Curves {
   }
 }
 
+/// Quanto sobra no bolso (já sem imposto) de [valor] aplicado em [data] por [meses], com as taxas de hoje.
+double liquidoNoFim(Curves c, {required double valor, required String produto, required String indexador, required double taxa, required int meses, required String data}) {
+  final bruto = valor * math.pow(1 + c.monthlyRate(indexador, taxa), meses);
+  final dias = daysBetween(data, addDays(data, (meses * 365.25 / 12).round()));
+  return bruto - (bruto - valor) * (irFixoDe(produto, data) ?? irRate(dias));
+}
+
+/// Quantos % do CDI um CDB precisa pagar para deixar o mesmo [liquido]. null: fora do que existe (acima de 300%).
+double? cdiQueEmpata(Curves c, {required double valor, required double liquido, required int meses, required String data}) {
+  double em(double pct) => liquidoNoFim(c, valor: valor, produto: 'cdb', indexador: 'cdi', taxa: pct, meses: meses, data: data);
+  var a = 0.0, b = 300.0;
+  if (em(a) > liquido || em(b) < liquido) return null;
+  for (var i = 0; i < 50; i++) {
+    final m = (a + b) / 2;
+    em(m) < liquido ? a = m : b = m;
+  }
+  return (a + b) / 2;
+}
+
 /// Uma aplicação ainda investida (resgates tiram das mais antigas primeiro).
 class _Lot {
   final String date;
@@ -255,8 +277,12 @@ class TituloCalc {
       final v = _value(l, date);
       invested += base;
       gross += v;
-      if (t.isento) continue;
       final earn = math.max(0.0, v - base);
+      final fixo = t.irFixo(l.date);
+      if (fixo != null) {
+        tax += earn * fixo;
+        continue;
+      }
       final days = daysBetween(l.date, end);
       final iof = earn * iofRate(days);
       tax += iof + (earn - iof) * irRate(days);
@@ -266,6 +292,18 @@ class TituloCalc {
 
   /// Data da aplicação mais antiga ainda investida e a mais nova (para o aviso da faixa do IR).
   List<String> openLotDates(String date) => [for (final l in _lots(date)) if (l.remaining > 0) l.date];
+
+  /// O imposto de quem deixa o dinheiro por mais de dois anos (para a renda mensal): a média das aplicações abertas.
+  double irLongoPrazo(String date) {
+    var v = 0.0, ir = 0.0;
+    for (final l in _lots(date)) {
+      if (l.remaining <= 0) continue;
+      final x = _value(l, date);
+      v += x;
+      ir += x * (t.irFixo(l.date) ?? longTermIr);
+    }
+    return v <= 0 ? (t.irFixo(date) ?? longTermIr) : ir / v;
+  }
 
   /// A primeira aplicação é anterior ao histórico da Selic guardado: a conta só vale com um saldo do extrato.
   bool needsBalance() {

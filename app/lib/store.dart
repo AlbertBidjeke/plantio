@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'aprendizado.dart';
 import 'dates.dart';
 import 'model.dart';
 import 'storage.dart';
@@ -160,7 +161,9 @@ class Store {
   Future<void> updateTitulo(int id, Map<String, Object?> titulo) => _change((db) {
         final t = _lerTitulo(titulo, _metaIds(db));
         final atual = _titulo(db, id);
-        atual.addAll(t);
+        atual
+          ..remove('emissao_antiga')
+          ..addAll(t);
       });
 
   Future<void> deleteTitulo(int id) => _change((db) {
@@ -253,6 +256,13 @@ class Store {
           if ((t as Map)['meta_id'] == id) t['meta_id'] = null;
         }
       });
+
+  // ------------------------------------------------------------------ leitura de comprovantes
+
+  /// O que as correções da pessoa ensinaram sobre os comprovantes.
+  Aprendido get aprendido => Aprendido.fromJson(_db?['leitura']);
+
+  Future<void> guardaAprendido(Aprendido a) => _change((db) => a.vazio ? db.remove('leitura') : db['leitura'] = a.toJson());
 
   // ------------------------------------------------------------------ cópia de segurança
 
@@ -367,6 +377,7 @@ class Store {
       'instituicao': inst,
       'vencimento': venc,
       'meta_id': metaId,
+      if (produto == 'lci_lca' && b['emissao_antiga'] == true) 'emissao_antiga': true,
     };
   }
 
@@ -440,6 +451,7 @@ class Store {
     final maior = ids.fold(0, (a, b) => a > b ? a : b);
     final guardado = raw['proximo_id'];
     final copia = raw['ultima_copia'];
+    final leitura = Aprendido.fromJson(raw['leitura']); // o que não tiver a forma certa é só ignorado
     return {
       'plantio': schema,
       'pessoa': pessoa,
@@ -448,6 +460,7 @@ class Store {
       'metas': metas,
       'proximo_id': keepIds && guardado is int && guardado > maior ? guardado : maior + 1,
       'ultima_copia': copia is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(copia) ? copia : null,
+      if (!leitura.vazio) 'leitura': leitura.toJson(),
     };
   }
 }

@@ -112,6 +112,58 @@ void main() {
     });
   });
 
+  group('LCI e LCA a partir de 2027 (Lei 15.588/2026)', () {
+    const lci = Titulo(id: 1, nome: 'LCI', produto: 'lci_lca', indexador: 'pre', taxa: 12, instituicao: 'Banco Azul', vencimento: '2031-01-15');
+    Mov apl(int id, String data) => Mov(id, 1, data, 'aplicacao', 1000000);
+    Carteira em(Titulo t, List<Mov> movs, {String hoje = '2027-12-20'}) => Carteira(dados(titulos: [t], movs: movs, hoje: hoje));
+
+    test('aplicada até 31/12/2026: isenta; em 1º/1/2027: 5% só do rendimento, em qualquer prazo', () {
+      final velha = em(lci, [apl(1, '2026-12-31')]).snapOf(lci);
+      expect(velha.earnings, greaterThan(500));
+      expect(velha.tax, 0);
+      final nova = em(lci, [apl(1, '2027-01-01')]);
+      expect(nova.snapOf(lci).tax, closeTo(nova.snapOf(lci).earnings * 0.05, 1e-6));
+      // nos primeiros dias também: sem IOF e sem tabela regressiva
+      final cedo = em(lci, [apl(1, '2027-12-06')]).snapOf(lci);
+      expect(cedo.tax, closeTo(cedo.earnings * 0.05, 1e-6));
+      expect(em(lci, [apl(1, '2027-12-06')]).irSoon(days: 400), isEmpty);
+    });
+
+    test('o mesmo título com aplicações dos dois lados: cada uma com a sua regra', () {
+      final c = em(lci, [apl(1, '2026-06-01'), apl(2, '2027-06-01')]);
+      final so27 = em(lci, [apl(2, '2027-06-01')]).snapOf(lci);
+      expect(c.snapOf(lci).tax, closeTo(so27.tax, 1e-6));
+      final ir = c.calcs[1]!.irLongoPrazo('2027-12-20');
+      expect(ir, inExclusiveRange(0.02, 0.025)); // a de 2026 já vale mais, então pesa mais
+      expect(c.netMonthlyRate(lci), closeTo(c.curves.monthlyRate('pre', 12) * (1 - ir), 1e-12));
+      expect(c.netMonthlyRateNova(lci, '2027-12-20'), closeTo(c.curves.monthlyRate('pre', 12) * 0.95, 1e-12));
+    });
+
+    test('emitida até 2026 e comprada de outra pessoa depois: continua isenta', () {
+      const t = Titulo(id: 1, nome: 'LCA', produto: 'lci_lca', indexador: 'pre', taxa: 12, instituicao: 'Banco Azul', vencimento: '2031-01-15', emissaoAntiga: true);
+      expect(em(t, [apl(1, '2027-03-01')]).snapOf(t).tax, 0);
+    });
+
+    test('CDB não muda', () {
+      final c = em(cdb110, [apl(1, '2027-01-04')], hoje: '2027-12-30');
+      expect(c.snapOf(cdb110).tax, closeTo(c.snapOf(cdb110).earnings * 0.20, 0.01)); // 360 dias
+    });
+  });
+
+  test('taxa alta: avisa no exagero e não incomoda no comum', () {
+    TaxaAlta? v(String p, String i, double t) => taxaAlta(p, i, t, selicMeta: 0.1375, ipca12m: 0.0482);
+    for (final (p, i, t) in [('cdb', 'cdi', 100.0), ('cdb', 'cdi', 120.0), ('cdb', 'pre', 14.5), ('cdb', 'ipca', 8.0), ('lci_lca', 'cdi', 95.0), ('lci_lca', 'pre', 12.0), ('lci_lca', 'ipca', 6.5), ('tesouro_ipca', 'ipca', 20.0)]) {
+      expect(v(p, i, t), isNull, reason: '$p $i $t');
+    }
+    for (final (p, i, t) in [('cdb', 'cdi', 130.0), ('cdb', 'pre', 18.0), ('cdb', 'ipca', 11.5), ('lci_lca', 'cdi', 110.0), ('lci_lca', 'pre', 15.0)]) {
+      expect(v(p, i, t), (suspeita: false), reason: '$p $i $t');
+    }
+    for (final (p, i, t) in [('cdb', 'cdi', 200.0), ('cdb', 'pre', 30.0), ('cdb', 'ipca', 20.0)]) {
+      expect(v(p, i, t), (suspeita: true), reason: '$p $i $t');
+    }
+    expect(taxaAlta('cdb', 'pre', null, selicMeta: 0.1375, ipca12m: 0.04), isNull);
+  });
+
   test('casinha: só fica pronta nos 100%', () {
     expect([0.0, 0.19, 0.2, 0.5, 0.8, 0.999, 1.0, 1.4].map(etapaCasinha), [0, 0, 1, 2, 4, 4, 5, 5]);
     expect(etapaCasinha(-0.1), 0);
