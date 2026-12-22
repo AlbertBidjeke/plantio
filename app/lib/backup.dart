@@ -14,6 +14,20 @@ class BackupError implements Exception {
   String toString() => message;
 }
 
+/// A chave tirada da senha, com o que o arquivo precisa dizer para a mesma senha chegar nela de novo.
+/// Com ela, a cópia automática grava sem pedir a senha (que não fica guardada em lugar nenhum).
+class ChaveCopia {
+  final List<int> sal, chave;
+  final int rodadas;
+  const ChaveCopia(this.sal, this.chave, this.rodadas);
+
+  factory ChaveCopia.deTexto(String s) {
+    final j = jsonDecode(s) as Map<String, dynamic>;
+    return ChaveCopia(base64Decode(j['sal'] as String), base64Decode(j['chave'] as String), j['rodadas'] as int);
+  }
+  String texto() => jsonEncode({'sal': base64Encode(sal), 'chave': base64Encode(chave), 'rodadas': rodadas});
+}
+
 class Backup {
   /// Rodadas da senha: deixa cada tentativa de adivinhar lenta para quem roubar o arquivo.
   static const iterations = 210000;
@@ -26,16 +40,35 @@ class Backup {
       Pbkdf2(macAlgorithm: Hmac.sha512(), iterations: iterations, bits: 256)
           .deriveKey(secretKey: SecretKey(utf8.encode(password)), nonce: salt);
 
-  static Future<Uint8List> encrypt(String json, String password, {int rounds = iterations}) async {
+  /// O arquivo da cópia automática: sempre o mesmo, regravado.
+  static const fileAuto = 'plantio-copia-automatica.plantio';
+
+  static Future<ChaveCopia> chaveDe(String password, {int rounds = iterations}) async {
     if (password.length < minPassword) throw const BackupError('A senha precisa de pelo menos $minPassword letras ou números.');
-    final aes = AesGcm.with256bits();
     final salt = SecretKeyData.random(length: 16).bytes;
-    final box = await aes.encrypt(utf8.encode(json), secretKey: await _key(password, salt, rounds));
+    return ChaveCopia(salt, await (await _key(password, salt, rounds)).extractBytes(), rounds);
+  }
+
+  /// A senha é a desta chave?
+  static Future<bool> confere(String password, ChaveCopia c) async {
+    final k = await (await _key(password, c.sal, c.rodadas)).extractBytes();
+    var dif = k.length ^ c.chave.length;
+    for (var i = 0; i < k.length && i < c.chave.length; i++) {
+      dif |= k[i] ^ c.chave[i];
+    }
+    return dif == 0;
+  }
+
+  static Future<Uint8List> encrypt(String json, String password, {int rounds = iterations}) async => encryptCom(json, await chaveDe(password, rounds: rounds));
+
+  /// Criptografa com a chave pronta. Cada cópia tem um número aleatório novo (nonce).
+  static Future<Uint8List> encryptCom(String json, ChaveCopia c) async {
+    final box = await AesGcm.with256bits().encrypt(utf8.encode(json), secretKey: SecretKey(c.chave));
     final file = {
       'plantio_copia': 1,
       'kdf': 'pbkdf2-sha512',
-      'rodadas': rounds,
-      'sal': base64Encode(salt),
+      'rodadas': c.rodadas,
+      'sal': base64Encode(c.sal),
       'nonce': base64Encode(box.nonce),
       'dados': base64Encode(box.cipherText),
       'mac': base64Encode(box.mac.bytes),

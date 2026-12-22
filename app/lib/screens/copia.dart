@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../backup.dart';
+import '../format.dart';
 import '../native.dart';
 import '../state.dart';
 import '../theme.dart';
@@ -49,6 +50,115 @@ Future<void> saveCopy(BuildContext context, AppState s) async {
   }
 }
 
+/// Liga a cópia automática: a senha, uma vez; o lugar, uma vez. Depois o app grava sozinho.
+/// [mesmaSenha]: já estava ligada e só muda de lugar.
+Future<void> ligaCopiaAuto(BuildContext context, AppState s, {bool mesmaSenha = false}) async {
+  if (!Native.available) return showMsg(context, 'A cópia automática só funciona no celular.');
+  String? password;
+  if (!mesmaSenha) {
+    password = await showDialog<String>(context: context, builder: (_) => const _NewPassword(ok: 'Continuar'));
+    if (password == null || !context.mounted) return;
+  }
+  try {
+    final escolhe = await _waiting(context, 'Protegendo a cópia com a sua senha…', () => s.preparaCopia(password: password));
+    if (!context.mounted) return;
+    final segue = await confirm(
+      context,
+      'Agora, escolha o lugar',
+      'Na próxima tela, toque nos três risquinhos no alto, escolha o Drive e depois toque em Salvar. No Drive, a cópia continua a salvo se você perder o celular.',
+      yes: 'Escolher o lugar',
+    );
+    if (!segue || !await escolhe()) return;
+    if (!context.mounted) return;
+    showMsg(context, 'Pronto! A cópia fica ${s.copiaAuto!.onde} e se atualiza sozinha.');
+  } catch (_) {
+    if (context.mounted) showMsg(context, 'Não consegui guardar nesse lugar. Tente outro.');
+  }
+}
+
+/// A cópia automática em Ajustes: ligar, desligar, de quando é a última e a senha.
+class CopiaAutomatica extends StatelessWidget {
+  final AppState s;
+  const CopiaAutomatica(this.s, {super.key});
+
+  static const _texto = TextStyle(fontSize: 16, color: P.texto);
+
+  Future<void> _desliga(BuildContext context) async {
+    if (!await confirm(context, 'Desligar a cópia automática?', 'A cópia que está ${s.copiaAuto!.onde} continua lá, mas para de se atualizar.', yes: 'Desligar')) return;
+    try {
+      await s.desligaCopia();
+    } catch (_) {
+      if (context.mounted) showMsg(context, 'Não consegui desligar. Tente de novo.');
+    }
+  }
+
+  Future<void> _confere(BuildContext context) async {
+    String? erro;
+    while (true) {
+      if (!context.mounted) return;
+      final senha = await showDialog<String>(context: context, builder: (_) => _AskPassword(error: erro, texto: 'Digite a senha da cópia automática, para ter certeza de que você lembra dela.', ok: 'Conferir'));
+      if (senha == null || !context.mounted) return;
+      try {
+        if (await _waiting(context, 'Conferindo…', () => s.confereSenhaDaCopia(senha))) {
+          if (context.mounted) showMsg(context, 'Senha certa! É ela que abre a sua cópia.');
+          return;
+        }
+        erro = 'Não é essa senha. Se não lembrar, toque em "Trocar a senha".';
+      } catch (_) {
+        if (context.mounted) showMsg(context, 'Não consegui conferir. Toque em "Trocar a senha".');
+        return;
+      }
+    }
+  }
+
+  Future<void> _troca(BuildContext context) async {
+    final senha = await showDialog<String>(context: context, builder: (_) => const _NewPassword(ok: 'Trocar'));
+    if (senha == null || !context.mounted) return;
+    try {
+      await _waiting(context, 'Trocando a senha…', () => s.trocaSenhaDaCopia(senha));
+      if (context.mounted) showMsg(context, 'Senha trocada. A cópia já usa a nova.');
+    } catch (_) {
+      if (context.mounted) showMsg(context, 'Não consegui trocar agora. A senha antiga continua valendo.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: s,
+        builder: (context, _) {
+          final c = s.copiaAuto;
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Cópia automática', style: TextStyle(fontSize: 18)),
+              subtitle: Text(
+                c == null
+                    ? 'Escolha o lugar uma vez, como o Drive, e o app atualiza a cópia sozinho sempre que algo mudar.'
+                    : 'Fica ${c.onde}${c.ultima == null ? '' : ', atualizada em ${dateBr(c.ultima!)}'}.',
+                style: const TextStyle(fontSize: 15),
+              ),
+              value: c != null,
+              onChanged: (v) => v ? ligaCopiaAuto(context, s) : _desliga(context),
+            ),
+            if (c != null) ...[
+              if (c.perdida)
+                const Text('O arquivo da cópia sumiu ou o app perdeu o acesso a ele. Toque em "Mudar o lugar".', style: TextStyle(fontSize: 16, color: P.vermelho))
+              else if (c.falhaDesde != null)
+                const Text('A última tentativa não deu certo. O app tenta de novo sozinho.', style: TextStyle(fontSize: 16, color: P.vermelho))
+              else if (c.local)
+                const Text('Se você perder o celular, esta cópia vai junto. O Drive é mais seguro: toque em "Mudar o lugar".', style: _texto),
+              Wrap(spacing: 20, children: [
+                LinkText('Conferir a senha', onTap: () => _confere(context)),
+                LinkText('Trocar a senha', onTap: () => _troca(context)),
+                LinkText('Mudar o lugar', onTap: () => ligaCopiaAuto(context, s, mesmaSenha: true)),
+              ]),
+              const SizedBox(height: 8),
+            ],
+          ]);
+        },
+      );
+}
+
 /// Escolhe o arquivo da cópia, pede a senha e troca os dados. Devolve true se restaurou.
 Future<bool> restoreCopy(BuildContext context, AppState s) async {
   if (!Native.available) {
@@ -79,7 +189,8 @@ Future<bool> restoreCopy(BuildContext context, AppState s) async {
 
 /// Senha nova, digitada duas vezes.
 class _NewPassword extends StatefulWidget {
-  const _NewPassword();
+  final String ok;
+  const _NewPassword({this.ok = 'Salvar cópia'});
   @override
   State<_NewPassword> createState() => _NewPasswordState();
 }
@@ -146,7 +257,7 @@ class _NewPasswordState extends State<_NewPassword> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
-          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: _ok, child: const Text('Salvar cópia')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: _ok, child: Text(widget.ok)),
         ],
       );
 }
@@ -154,7 +265,8 @@ class _NewPasswordState extends State<_NewPassword> {
 /// Senha de uma cópia que já existe.
 class _AskPassword extends StatefulWidget {
   final String? error;
-  const _AskPassword({this.error});
+  final String texto, ok;
+  const _AskPassword({this.error, this.texto = 'A senha que você escolheu quando salvou esta cópia.', this.ok = 'Abrir'});
   @override
   State<_AskPassword> createState() => _AskPasswordState();
 }
@@ -172,8 +284,9 @@ class _AskPasswordState extends State<_AskPassword> {
   @override
   Widget build(BuildContext context) => AlertDialog(
         title: const Text('Senha da cópia'),
+        scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('A senha que você escolheu quando salvou esta cópia.', style: TextStyle(fontSize: 17, color: P.texto)),
+          Text(widget.texto, style: const TextStyle(fontSize: 17, color: P.texto)),
           const SizedBox(height: 16),
           TextField(
             controller: _c,
@@ -199,7 +312,7 @@ class _AskPasswordState extends State<_AskPassword> {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
             onPressed: () => _c.text.isEmpty ? null : Navigator.pop(context, _c.text),
-            child: const Text('Abrir'),
+            child: Text(widget.ok),
           ),
         ],
       );

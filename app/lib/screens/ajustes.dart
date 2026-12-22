@@ -191,9 +191,11 @@ class _AjustesPageState extends State<AjustesPage> {
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 4),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Text('Cópia de segurança', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+              CopiaAutomatica(s),
+              const Divider(),
               const SizedBox(height: 6),
               Text(
-                s.store.lastCopy == null ? 'Você ainda não salvou nenhuma cópia.' : 'Última cópia salva em ${dateBr(s.store.lastCopy!)}.',
+                s.store.lastCopy == null ? 'Você também pode salvar uma cópia à parte.' : 'Última cópia à parte salva em ${dateBr(s.store.lastCopy!)}.',
                 style: const TextStyle(fontSize: 16, color: P.texto),
               ),
               const SizedBox(height: 12),
@@ -214,8 +216,7 @@ class _AjustesPageState extends State<AjustesPage> {
                 onTap: _restaurar,
               ),
               const Text(
-                'A cópia é um arquivo protegido por uma senha que você escolhe. Guarde no Drive ou mande para você '
-                'mesmo no WhatsApp: num celular novo, é só instalar o Plantio e restaurar. '
+                'A cópia é um arquivo protegido por uma senha que você escolhe. Num celular novo, é só instalar o Plantio e restaurar. '
                 'Além disso, o Android guarda os dados na sua conta Google sozinho, criptografados com a senha do celular.',
                 style: TextStyle(fontSize: 15, color: P.apagado),
               ),
@@ -266,7 +267,7 @@ class _AjustesPageState extends State<AjustesPage> {
               Text('Seus dados', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
               SizedBox(height: 6),
               Text(
-                'Tudo fica só neste celular: nenhum servidor recebe seus valores. O app nunca pede a senha do banco nem o seu CPF. '
+                'Tudo fica só neste celular: nenhum servidor nosso recebe seus valores. Se você ligar a cópia automática, só o arquivo trancado com a sua senha vai para o lugar que você escolheu. O app nunca pede a senha do banco nem o seu CPF. '
                 'Ele só busca na internet a Selic (Banco Central), a inflação (IBGE) e as atualizações do app. '
                 'O relatório para o consultor é montado aqui e só sai quando você mesmo envia. '
                 'Quando você compartilha um comprovante com o Plantio, ele é lido aqui no celular e não fica guardado: das suas correções, o app guarda só onde fica cada campo. '

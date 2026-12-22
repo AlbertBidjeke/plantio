@@ -293,16 +293,29 @@ class InicioPage extends StatelessWidget {
                   onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, antigos.first.id))),
                 ),
               ],
-              if (d.titulos.isNotEmpty && (s.store.lastCopy == null || daysBetween(s.store.lastCopy!, d.hoje) >= copyReminderDays)) ...[
+              if (s.copiaAuto case final c? when c.parou(d.hoje)) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.sync_problem,
+                  title: 'A cópia automática parou',
+                  text: c.perdida
+                      ? 'O arquivo da cópia sumiu ou o app perdeu o acesso a ele. Escolha o lugar de novo.'
+                      : 'Faz dias que não consigo gravar a cópia ${c.onde}. Confira a internet ou escolha outro lugar.',
+                  action: 'Escolher o lugar',
+                  onAction: () => ligaCopiaAuto(context, s, mesmaSenha: true),
+                ),
+              ],
+              // com a automática fora do celular, não é preciso lembrar de salvar outra
+              if ((s.copiaAuto == null || s.copiaAuto!.local) && d.titulos.isNotEmpty && (s.store.lastCopy == null || daysBetween(s.store.lastCopy!, d.hoje) >= copyReminderDays)) ...[
                 const SizedBox(height: 16),
                 Notice(
                   icon: Icons.save_alt,
                   title: s.store.lastCopy == null ? 'Guarde uma cópia dos seus dados' : 'Hora de uma cópia nova',
                   text: s.store.lastCopy == null
-                      ? 'Tudo fica só neste celular. Uma cópia com senha no Drive ou no WhatsApp garante seus registros se o celular for perdido ou trocado.'
-                      : 'A última cópia é de ${dateBr(s.store.lastCopy!)}. Salve outra para levar os registros mais novos.',
-                  action: 'Salvar uma cópia',
-                  onAction: () => saveCopy(context, s),
+                      ? 'Tudo fica só neste celular. Uma cópia com senha no Drive, que se atualiza sozinha, garante seus registros se o celular for perdido ou trocado.'
+                      : 'A última cópia é de ${dateBr(s.store.lastCopy!)}. Com a cópia automática, os registros novos entram sozinhos.',
+                  action: s.copiaAuto == null ? 'Ligar a cópia automática' : 'Mudar para o Drive',
+                  onAction: () => ligaCopiaAuto(context, s, mesmaSenha: s.copiaAuto != null),
                 ),
               ],
               // quem só quer juntar para planos não escolheu uma renda: o cartão da renda fica na aba Renda

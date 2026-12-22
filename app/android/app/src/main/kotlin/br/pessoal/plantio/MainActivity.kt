@@ -21,6 +21,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var notifResult: MethodChannel.Result? = null
     private val pickReq = 5031
     private var pickResult: MethodChannel.Result? = null
+    private val copiaReq = 5041
+    private var copiaResult: MethodChannel.Result? = null
+    private var copiaPedido: Map<String, Any?>? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -48,6 +51,30 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(true)
                     }
                     "limpaCompartilhados" -> { limpaCompartilhados(); result.success(true) }
+                    // --- cópia automática ---
+                    "copiaEstado" -> result.success(CopiaAuto.estado(this))
+                    "copiaChave" -> result.success(CopiaAuto.chave(this))
+                    "copiaDesliga" -> { CopiaAuto.desliga(this); result.success(true) }
+                    "copiaEscolhe" -> {
+                        val criar = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "application/octet-stream"
+                            putExtra(Intent.EXTRA_TITLE, call.argument<String>("nome"))
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(criar, copiaReq)
+                        copiaResult?.success(null)
+                        copiaResult = result
+                        copiaPedido = call.arguments()
+                    }
+                    "copiaGrava" -> {
+                        val bytes = call.argument<ByteArray>("bytes")!!
+                        val chave = call.argument<String>("chave")
+                        val marca = call.argument<String>("marca")!!
+                        val dia = call.argument<String>("dia")!!
+                        copia(result) { CopiaAuto.atualiza(applicationContext, bytes, chave, marca, dia) }
+                    }
                     "pickFile" -> {
                         pickResult?.success(null)
                         pickResult = result
@@ -167,6 +194,17 @@ class MainActivity : FlutterFragmentActivity() {
         }.start()
     }
 
+    private fun copia(result: MethodChannel.Result, work: () -> Any?) {
+        Thread {
+            try {
+                val r = work()
+                runOnUiThread { result.success(r) }
+            } catch (e: Exception) {
+                runOnUiThread { result.error(if (e is CopiaAuto.Perdida) "perdida" else "copia", e.message, null) }
+            }
+        }.start()
+    }
+
     /** WhatsApp, WhatsApp Business ou, sem eles, o "Compartilhar" do celular. */
     private fun enviaTexto(texto: String): Boolean {
         fun envio() = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto)
@@ -208,6 +246,18 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == copiaReq) {
+            val r = copiaResult ?: return
+            val pedido = copiaPedido
+            copiaResult = null
+            copiaPedido = null
+            val novo = data?.data
+            if (resultCode != RESULT_OK || novo == null || pedido == null) { r.success(null); return }
+            copia(r) {
+                CopiaAuto.comeca(applicationContext, novo, pedido["bytes"] as ByteArray, pedido["chave"] as String, pedido["marca"] as String, pedido["dia"] as String)
+            }
+            return
+        }
         if (requestCode != pickReq) return
         val r = pickResult ?: return
         pickResult = null

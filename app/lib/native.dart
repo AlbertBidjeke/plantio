@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'config.dart';
+import 'copia_auto.dart';
 import 'model.dart';
 
 /// Ponte com o Android: pasta dos dados, cópia de segurança, lembrete mensal, avisos de vencimento e de juros, e atualização do APK.
@@ -23,6 +24,25 @@ class Native {
 
   /// A pessoa escolhe um arquivo no celular (ou no Drive). null se ela desistir.
   static Future<Uint8List?> pickFile() => _ch.invokeMethod<Uint8List>('pickFile');
+
+  // --- cópia automática (CopiaAuto.kt) ---
+
+  static Future<CopiaAuto?> copiaEstado() async => available ? CopiaAuto.de(await _ch.invokeMethod<Map>('copiaEstado')) : null;
+
+  /// A pessoa escolhe onde guardar (Drive, celular...) e a primeira cópia já é gravada ali. null se ela desistir.
+  static Future<CopiaAuto?> copiaEscolhe({required String nome, required Uint8List bytes, required String chave, required String marca, required String dia}) async =>
+      CopiaAuto.de(await _ch.invokeMethod<Map>('copiaEscolhe', {'nome': nome, 'bytes': bytes, 'chave': chave, 'marca': marca, 'dia': dia}));
+
+  /// Regrava o mesmo arquivo. [chave]: só quando a senha mudou.
+  static Future<CopiaAuto?> copiaGrava({required Uint8List bytes, required String marca, required String dia, String? chave}) async =>
+      CopiaAuto.de(await _ch.invokeMethod<Map>('copiaGrava', {'bytes': bytes, 'marca': marca, 'dia': dia, 'chave': chave}));
+
+  /// A chave da cópia (não a senha), destrancada pelo cofre do Android.
+  static Future<String?> copiaChave() => _ch.invokeMethod<String>('copiaChave');
+
+  static Future<void> copiaDesliga() async {
+    if (available) await _ch.invokeMethod('copiaDesliga');
+  }
 
   /// Agenda (ou cancela) o lembrete mensal no dia escolhido, às 9h.
   /// [doneMonth] (AAAA-MM): último mês com aplicação; nesse mês o lembrete não toca.

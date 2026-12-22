@@ -109,6 +109,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     } catch (_) {/* sem dados legíveis: a tela de boas-vindas oferece restaurar uma cópia */}
     _hadProfile = s.hasProfile;
     setState(() => _ready = true);
+    s.carregaCopia().ignore();
     if (s.hasProfile) await _unlock();
   }
 
@@ -116,9 +117,11 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState st) {
     if (st == AppLifecycleState.paused || st == AppLifecycleState.hidden) {
       _pausedAt ??= DateTime.now();
+      s.copiaPendente();
     } else if (st == AppLifecycleState.resumed) {
       // alguns celulares devolvem a janela vazia ao voltar para o app: pede um quadro novo na hora
       SchedulerBinding.instance.scheduleForcedFrame();
+      if (s.copiaAuto?.falhaDesde != null) s.gravaCopia().ignore(); // a internet pode ter voltado
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
       if (s.hasProfile && !_locked && away.inMinutes >= lockAfterMinutes) {
