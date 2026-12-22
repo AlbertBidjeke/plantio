@@ -44,6 +44,23 @@ List<(String, String)> atalhosDeAporte(List<Mov> movs) {
   return [for (final v in valores) ('${v == ultimo ? 'Último: ' : ''}R\$ ${texto(v)}', texto(v))];
 }
 
+/// O título de [entre] onde a pessoa costuma aplicar este valor: o que mais aparece nas seis últimas vezes, pelo menos duas.
+/// No empate, o mais recente. null: ainda não é um costume, ou é o valor do último aporte (aí vale o título dele).
+int? tituloDoValor(List<Mov> movs, int? cents, Set<int> entre) {
+  if (cents == null || cents <= 0) return null;
+  final l = [for (final m in movs) if (m.tipo == 'aplicacao' && entre.contains(m.tituloId)) m]..sort((a, b) => a.data != b.data ? b.data.compareTo(a.data) : b.id.compareTo(a.id));
+  if (l.isEmpty || l.first.cents == cents) return null;
+  final vezes = <int, int>{}; // na ordem do mais novo
+  for (final m in l.where((m) => m.cents == cents).take(6)) {
+    vezes[m.tituloId] = (vezes[m.tituloId] ?? 0) + 1;
+  }
+  int? melhor;
+  for (final e in vezes.entries) {
+    if (e.value > 1 && e.value > (vezes[melhor] ?? 0)) melhor = e.key;
+  }
+  return melhor;
+}
+
 class AportePage extends StatefulWidget {
   final AppState s;
   final int? tituloId;
@@ -65,6 +82,10 @@ class _AportePageState extends State<AportePage> {
   Corrigido? _aberto; // como os campos estavam ao abrir o comprovante: só ensina o que a pessoa mudou
   late final List<Titulo> _ordem; // o último usado primeiro
   int? _ultimo; // o título da aplicação mais recente
+  int? _padrao; // o título já escolhido ao abrir
+  Set<int> _sugeriveis = const {}; // onde o valor pode sugerir um título
+  int? _doValor; // o título onde a pessoa costuma aplicar o valor digitado
+  bool _escolheu = false; // tocou em um título: o valor não muda mais a escolha
   bool _repete = false; // veio do lembrete com o último aporte já preenchido
   bool _todos = false; // a lista inteira, quando há muitos títulos
   late final List<Object?> _inicio;
@@ -109,6 +130,9 @@ class _AportePageState extends State<AportePage> {
       _preenche(lido);
       _aberto = _campos();
     }
+    _padrao = _titulo;
+    // aberto por um título, um comprovante ou um dinheiro que voltou, o lugar já tem motivo: o valor não muda
+    if (widget.tituloId == null && lido == null && r == null) _sugeriveis = banco == null ? abertos : doBanco;
     // o escolhido vem primeiro, à vista; depois, do aporte mais recente ao mais antigo; os vencidos, no fim
     int grupo(Titulo t) => t.id == _titulo ? 0 : (t.id == _ultimo || doBanco.contains(t.id) ? 1 : (c.vencido(t) ? 3 : 2));
     _ordem = [...c.abertos]..sort((a, b) {
@@ -116,6 +140,20 @@ class _AportePageState extends State<AportePage> {
         return g != 0 ? g : (datas[b.id] ?? '').compareTo(datas[a.id] ?? '');
       });
     _inicio = _digitado();
+  }
+
+  /// O valor mudou: aponta o título onde a pessoa costuma aplicar esse valor, até ela escolher um.
+  void _mudouValor() => setState(() {
+        _doValor = tituloDoValor(widget.s.data!.movs, parseCents(_valor.text), _sugeriveis);
+        if (!_escolheu && _sugeriveis.isNotEmpty) _titulo = _doValor ?? _padrao;
+      });
+
+  /// Com muitos títulos, só três: "Um título novo" fica sempre à vista, e o escolhido também.
+  List<Titulo> _aVista() {
+    if (_todos || _ordem.length <= 4) return _ordem;
+    final tres = _ordem.sublist(0, 3);
+    if (_titulo == null || tres.any((t) => t.id == _titulo)) return tres;
+    return [...tres.take(2), _ordem.firstWhere((t) => t.id == _titulo)];
   }
 
   /// O que se perderia ao sair sem salvar.
@@ -308,6 +346,36 @@ class _AportePageState extends State<AportePage> {
     );
   }
 
+  /// Os títulos onde este aporte entraria: o escolhido ou, para um novo, os que já existem com as mesmas condições.
+  Set<int> _mesmosTitulos() {
+    if (_titulo != null) return {_titulo!};
+    final n = _draft.toJson();
+    String banco(Object? x) => semAcento('${x ?? ''}').trim();
+    return {
+      for (final t in widget.s.data!.titulos)
+        if (t.produto == n['produto'] &&
+            t.indexador == n['indexador'] &&
+            ((t.taxa ?? 0) - ((n['taxa'] as num?) ?? 0)).abs() < 0.005 &&
+            t.vencimento == n['vencimento'] &&
+            t.juros == n['juros'] &&
+            banco(t.instituicao) == banco(n['instituicao']))
+          t.id,
+    };
+  }
+
+  /// Já existe um aporte igual no mesmo dia: pergunta antes. True: pode salvar.
+  Future<bool> _naoEDobro(int cents) async {
+    final d = widget.s.data!;
+    final iguais = aportesIguais(d.movs, cents, _data, _mesmosTitulos());
+    if (iguais.isEmpty) return true;
+    final r = await perguntaDobro(context, cents: cents, data: _data, titulo: d.titulo(iguais.last.tituloId)!.nome, quantos: iguais.length);
+    if (r == Dobro.mesmo && mounted) {
+      Navigator.pop(context);
+      showMsg(context, 'Nada mudou: esse aporte já estava salvo.');
+    }
+    return r == Dobro.outro;
+  }
+
   Future<void> _save() async {
     final cents = parseCents(_valor.text);
     if (cents == null || cents <= 0) return showMsg(context, 'Digite quanto você aplicou.');
@@ -323,10 +391,12 @@ class _AportePageState extends State<AportePage> {
         if (saldo == null) return showMsg(context, 'Confira o saldo de hoje.');
       }
       if ((cents != widget.replantio?.cents && !await confereValor(context, cents, s.data!.movs)) || !mounted) return;
+      if (!await _naoEDobro(cents) || !mounted) return;
       setState(() => _busy = true);
       err = await s.run(() => s.store.createTitulo(_draft.toJson(), date: _data, cents: cents, balanceCents: saldo, balanceDate: s.data!.hoje, aprendido: aprendido));
     } else {
       if ((cents != widget.replantio?.cents && !await confereValor(context, cents, s.data!.movs)) || !mounted) return;
+      if (!await _naoEDobro(cents) || !mounted) return;
       setState(() => _busy = true);
       err = await s.run(() => s.store.addMov(_titulo!, type: 'aplicacao', date: _data, cents: cents, aprendido: aprendido));
     }
@@ -345,8 +415,7 @@ class _AportePageState extends State<AportePage> {
   Widget build(BuildContext context) {
     final s = widget.s;
     final d = s.data!, c = s.carteira!;
-    // com muitos títulos, só os três primeiros: "Um título novo" fica sempre à vista
-    final abertos = _todos || _ordem.length <= 4 ? _ordem : _ordem.sublist(0, 3);
+    final abertos = _aVista();
     final p = _preview();
     return SairSemSalvar(
       mudou: () => !listEquals(_digitado(), _inicio),
@@ -370,8 +439,8 @@ class _AportePageState extends State<AportePage> {
             ]),
           ),
           const SizedBox(height: 20),
-          MoneyField(controller: _valor, label: 'Quanto você aplicou?', big: true, onChanged: (_) => setState(() {})),
-          QuickValues(controller: _valor, options: atalhosDeAporte(d.movs), onPicked: () => setState(() {})),
+          MoneyField(controller: _valor, label: 'Quanto você aplicou?', big: true, onChanged: (_) => _mudouValor()),
+          QuickValues(controller: _valor, options: atalhosDeAporte(d.movs), onPicked: _mudouValor),
           const SizedBox(height: 18),
           DateField(label: 'Quando', value: _data, first: '2000-01-01', last: d.hoje, onChanged: (v) => setState(() => _data = v ?? d.hoje)),
           const SizedBox(height: 24),
@@ -379,14 +448,17 @@ class _AportePageState extends State<AportePage> {
           const SizedBox(height: 8),
           RadioGroup<int?>(
             groupValue: _titulo,
-            onChanged: (v) => setState(() => _titulo = v),
+            onChanged: (v) => setState(() {
+              _titulo = v;
+              _escolheu = true;
+            }),
             child: Column(children: [
               for (final t in abertos)
                 RadioListTile<int?>(
                   value: t.id,
                   title: Text(t.nome, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                   subtitle: Text(
-                    '${t.rendeComo}${t.vencimento == null ? '' : ' · ${c.vencido(t) ? 'venceu' : 'vence'} ${dateBr(t.vencimento!)}'}${t.id == _ultimo ? '\nÚltimo aporte que você fez' : ''}',
+                    '${t.rendeComo}${t.vencimento == null ? '' : ' · ${c.vencido(t) ? 'venceu' : 'vence'} ${dateBr(t.vencimento!)}'}${t.id == _doValor ? '\nOnde você costuma aplicar este valor' : (t.id == _ultimo ? '\nÚltimo aporte que você fez' : '')}',
                     style: const TextStyle(fontSize: 15),
                   ),
                 ),

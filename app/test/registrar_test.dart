@@ -8,6 +8,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plantio/calc.dart' show fraseFaixaIr;
 import 'package:plantio/comprovante.dart';
+import 'package:plantio/model.dart';
 import 'package:plantio/screens/aporte.dart';
 import 'package:plantio/screens/registrar.dart';
 import 'package:plantio/screens/resgate.dart';
@@ -145,6 +146,132 @@ void main() {
     // aberto por um título, é ele que vem primeiro
     await tela(t, s, pagina: AportePage(s, tituloId: s.data!.titulos.firstWhere((x) => x.nome == 'D').id));
     expect(nomes().first, 'D');
+  });
+
+  test('onde a pessoa costuma aplicar cada valor', () {
+    int? onde(List<(int, String, int)> l, int cents, {Set<int> entre = const {1, 2, 3}, String tipo = 'aplicacao'}) =>
+        tituloDoValor([for (final (i, (t, d, c)) in l.indexed) Mov(i + 1, t, d, tipo, c)], cents, entre);
+    const fim = (3, '2026-12-01', 999);
+    expect(onde([], 300), null);
+    expect(onde([(1, '2026-01-10', 300), fim], 300), null); // uma vez só não é costume
+    expect(onde([(1, '2026-01-10', 300), (1, '2026-02-10', 300), fim], 300), 1);
+    expect(onde([(1, '2026-01-10', 300), (1, '2026-02-10', 300), fim], 300, tipo: 'resgate'), null);
+    expect(onde([(1, '2026-01-10', 300), (1, '2026-02-10', 300), fim], 301), null);
+    expect(onde([(1, '2026-01-10', 300), (1, '2026-02-10', 300), fim], 300, entre: {2, 3}), null); // vencido ou de outro banco
+    expect(onde([(1, '2026-01-10', 300), (2, '2026-02-10', 300), (1, '2026-03-10', 300), (2, '2026-04-10', 300), fim], 300), 2); // empate: o mais recente
+    expect(onde([(1, '2026-01-10', 300), (1, '2026-02-10', 300), (2, '2026-04-10', 300)], 300), null); // valor do último: fica o título dele
+    // mudou de costume: só as seis últimas vezes contam
+    expect(onde([for (var i = 10; i < 30; i++) (1, '2024-01-$i', 300), for (var i = 1; i < 5; i++) (2, '2026-0$i-10', 300), fim], 300), 2);
+    expect(onde([(1, '2026-01-10', 0), (1, '2026-02-10', 0), fim], 0), null);
+  });
+
+  testWidgets('o valor aponta o título de costume, sem passar por cima da escolha da pessoa', (t) async {
+    late int a, f;
+    final s = (await t.runAsync(() => abre((s) async {
+          a = await cdb(s, 'A', '2025-01-10');
+          for (final (n, d) in [('B', '2025-05-10'), ('C', '2025-06-10'), ('D', '2025-07-10'), ('E', '2025-08-10')]) {
+            await cdb(s, n, d);
+          }
+          f = await cdb(s, 'F', '2026-12-05');
+          for (final d in ['2025-02-10', '2025-03-10']) {
+            await s.run(() => s.store.addMov(a, type: 'aplicacao', date: d, cents: 300_00));
+          }
+        })))!;
+    List<String> nomes() => [for (final r in t.widgetList<RadioListTile<int?>>(find.byType(RadioListTile<int?>))) (r.title! as Text).data!];
+    int? escolhido() => t.widget<RadioGroup<int?>>(find.byType(RadioGroup<int?>)).groupValue;
+    final valor = campo('Quanto você aplicou?');
+    final costume = find.textContaining('Onde você costuma aplicar este valor');
+    await tela(t, s, pagina: AportePage(s));
+    expect((escolhido(), costume.evaluate().length), (f, 0));
+    await toca(t, 'R\$ 300');
+    expect(escolhido(), a);
+    expect(nomes(), ['F', 'E', 'A', 'Um título novo']); // à vista, mesmo sendo antigo
+    expect(costume, findsOneWidget);
+    await t.enterText(valor, '301'); // outro valor: volta ao de sempre
+    await t.pumpAndSettle();
+    expect((escolhido(), costume.evaluate().length), (f, 0));
+    await t.enterText(valor, '300');
+    await t.pumpAndSettle();
+    await toca(t, 'Salvar aporte');
+    expect(s.data!.movs.last.tituloId, a);
+    expect(find.textContaining('Aporte salvo em A'), findsOneWidget);
+    await toca(t, 'Desfazer');
+
+    await tela(t, s, pagina: AportePage(s)); // quem escolheu manda
+    await toca(t, 'E');
+    final e = escolhido();
+    await toca(t, 'R\$ 300');
+    expect(escolhido(), e);
+    await toca(t, 'Um título novo');
+    await toca(t, 'R\$ 500');
+    await toca(t, 'R\$ 300');
+    expect(escolhido(), null);
+
+    final b = s.data!.titulos.firstWhere((x) => x.nome == 'B').id; // aberto por um título: é nele
+    await tela(t, s, pagina: AportePage(s, tituloId: b));
+    await toca(t, 'R\$ 300');
+    expect((escolhido(), costume.evaluate().length), (b, 0));
+  });
+
+  for (final (largura, letra) in [(400.0, 1.0), (320.0, 1.6)]) {
+    testWidgets('aporte igual no mesmo dia: pergunta antes de salvar (tela $largura, letra $letra)', (t) async {
+      final s = (await t.runAsync(() => abre((s) async {
+            await cdb(s, 'Verde', '2025-01-10');
+            await cdb(s, 'Azul', hoje); // R$ 1.000 hoje
+          })))!;
+      final n = s.data!.movs.length;
+      Future<void> tenta(String valor, {String? titulo}) async {
+        await tela(t, s, largura: largura, letra: letra, pagina: AportePage(s));
+        await t.enterText(campo('Quanto você aplicou?'), valor);
+        await t.pumpAndSettle();
+        if (titulo != null) await toca(t, titulo);
+        await toca(t, 'Salvar aporte');
+        expect(t.takeException(), isNull);
+      }
+
+      final pergunta = find.text('Será o mesmo aporte?');
+      await tenta('1.000');
+      expect(pergunta, findsOneWidget);
+      expect(find.textContaining('em Azul no dia 22/12/2026'), findsOneWidget);
+      await t.tapAt(const Offset(5, 5)); // fechou sem responder: continua na tela, nada salvo
+      await t.pumpAndSettle();
+      expect((s.data!.movs.length, find.byType(AportePage).evaluate().length), (n, 1));
+      await toca(t, 'Salvar aporte');
+      await toca(t, 'É o mesmo');
+      expect((s.data!.movs.length, find.text('inicio').evaluate().length), (n, 1));
+      expect(find.textContaining('já estava salvo'), findsOneWidget);
+
+      await tenta('1.000');
+      await toca(t, 'Fiz outro, salvar');
+      expect(s.data!.movs.length, n + 1);
+      await tenta('1.000');
+      expect(find.textContaining('2 aportes de'), findsOneWidget);
+      await toca(t, 'É o mesmo');
+      expect(s.data!.movs.length, n + 1);
+
+      await tenta('900'); // outro valor
+      expect((pergunta.evaluate().length, s.data!.movs.length), (0, n + 2));
+      await tenta('1.000', titulo: 'Verde'); // outro título
+      expect((pergunta.evaluate().length, s.data!.movs.length), (0, n + 3));
+    });
+  }
+
+  testWidgets('o mesmo título novo cadastrado duas vezes no dia também pergunta', (t) async {
+    final s = (await t.runAsync(() => abre((_) async {})))!;
+    Future<void> novo() async {
+      await tela(t, s, pagina: AportePage(s));
+      if (s.data!.titulos.isNotEmpty) await toca(t, 'Um título novo');
+      await toca(t, 'Tesouro Reserva');
+      await t.enterText(campo('Quanto você aplicou?'), '500');
+      await toca(t, 'Salvar aporte');
+    }
+
+    await novo();
+    expect(s.data!.titulos.length, 1);
+    await novo();
+    expect(find.text('Será o mesmo aporte?'), findsOneWidget);
+    await toca(t, 'É o mesmo');
+    expect((s.data!.titulos.length, s.data!.movs.length), (1, 1));
   });
 
   testWidgets('título novo: só o essencial, taxa vazia, detalhes no resumo; desfazer apaga o título', (t) async {

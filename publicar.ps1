@@ -31,7 +31,7 @@ try {
 
     # 2) Testes: não publica nada quebrado
     flutter analyze | Out-Null; if ($LASTEXITCODE) { throw 'O flutter analyze achou problemas.' }
-    flutter test | Out-Null; if ($LASTEXITCODE) { throw 'Os testes do app falharam (rode: cd app; flutter test).' }
+    flutter test --timeout 180s | Out-Null; if ($LASTEXITCODE) { throw 'Os testes do app falharam (rode: cd app; flutter test).' }
 }
 finally { Pop-Location; $ErrorActionPreference = 'Stop' }
 

@@ -125,6 +125,32 @@ Future<bool> confereValor(BuildContext context, int cents, List<Mov> movs, {int?
   return confirm(context, '${money(cents / 100, always: true)}, é isso mesmo?', texto, yes: 'Está certo', no: 'Corrigir');
 }
 
+/// Os aportes já registrados com o mesmo valor, no mesmo dia e em um dos [titulos].
+List<Mov> aportesIguais(List<Mov> movs, int cents, String data, Set<int> titulos) =>
+    [for (final m in movs) if (m.tipo == 'aplicacao' && m.cents == cents && m.data == data && titulos.contains(m.tituloId)) m];
+
+enum Dobro { outro, mesmo }
+
+/// Pergunta se um aporte igual a outro já registrado é mesmo outro. null: a pessoa voltou para conferir.
+Future<Dobro?> perguntaDobro(BuildContext context, {required int cents, required String data, required String titulo, required int quantos}) => showDialog<Dobro>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Será o mesmo aporte?'),
+        content: Text(
+          'Você já registrou ${quantos > 1 ? '$quantos aportes de ' : ''}${money(cents / 100, always: true)} em $titulo no dia ${dateBr(data)}.',
+          style: const TextStyle(fontSize: 18),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, Dobro.outro), child: const Text('Fiz outro, salvar')),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+            onPressed: () => Navigator.pop(ctx, Dobro.mesmo),
+            child: const Text('É o mesmo'),
+          ),
+        ],
+      ),
+    );
+
 /// Quanto uma taxa passa do que se costuma ver: [suspeita] é tão alta que só pode ser golpe ou erro de digitação.
 typedef TaxaAlta = ({bool suspeita});
 
