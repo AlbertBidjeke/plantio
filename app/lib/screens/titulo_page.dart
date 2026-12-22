@@ -12,6 +12,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'aporte.dart';
+import 'resgate.dart';
 import 'titulo_form.dart';
 
 class TituloPage extends StatelessWidget {
@@ -37,6 +38,8 @@ class _Body extends StatelessWidget {
 
   static const _tipos = {'aplicacao': 'Aplicação', 'resgate': 'Resgate', 'saldo': 'Saldo do extrato'};
 
+  static String _valor(Mov m) => '${m.tipo == 'resgate' ? '− ' : ''}${money(m.valor)}';
+
   Future<void> _editar(BuildContext context) => Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => _EditTitulo(s, t)));
 
   Future<void> _apagar(BuildContext context) async {
@@ -57,6 +60,7 @@ class _Body extends StatelessWidget {
     final calc = c.calcs[t.id]!;
     final movs = calc.movs.reversed.toList();
     final meta = d.meta(t.metaId);
+    final grande = MediaQuery.textScalerOf(context).scale(10) > 12.5; // letra grande: o valor vai embaixo da data
     return Scaffold(
       appBar: AppBar(
         title: Text(t.nome, overflow: TextOverflow.ellipsis),
@@ -82,6 +86,10 @@ class _Body extends StatelessWidget {
               ].join(' · '),
               style: const TextStyle(fontSize: 16, color: P.apagado),
             ),
+            if (saqueTexto(t) case final texto?)
+              Text(texto, style: const TextStyle(fontSize: 16, color: P.apagado))
+            else if (t.livre(d.hoje) == null)
+              LinkText('Dizer quando dá para resgatar', onTap: () => _editar(context)),
             const SizedBox(height: 16),
             Box(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -131,7 +139,7 @@ class _Body extends StatelessWidget {
             Row(children: [
               Expanded(child: FilledButton.icon(onPressed: () => openAporte(context, s, tituloId: t.id), icon: const Icon(Icons.add), label: const Text('Aplicar'))),
               const SizedBox(width: 12),
-              Expanded(child: OutlinedButton.icon(onPressed: () => _movimento(context, tipo: 'resgate'), icon: const Icon(Icons.remove), label: const Text('Resgatar'))),
+              Expanded(child: OutlinedButton.icon(onPressed: calc.at(d.hoje).gross > 0.005 ? () => openResgate(context, s, t) : null, icon: const Icon(Icons.remove), label: const Text('Resgatar'))),
             ]),
             const SizedBox(height: 8),
             TextButton.icon(onPressed: () => _movimento(context, tipo: 'saldo'), icon: const Icon(Icons.fact_check_outlined), label: const Text('Conferir com o extrato do banco')),
@@ -148,9 +156,9 @@ class _Body extends StatelessWidget {
                       m.tipo == 'aplicacao' ? Icons.south_west : (m.tipo == 'resgate' ? Icons.north_east : Icons.fact_check_outlined),
                       color: m.tipo == 'resgate' ? P.douradoTexto : P.marinho,
                     ),
-                    title: Text(_tipos[m.tipo]!, style: const TextStyle(fontSize: 18)),
-                    subtitle: Text(dateBr(m.data), style: const TextStyle(fontSize: 15)),
-                    trailing: Text('${m.tipo == 'resgate' ? '− ' : ''}${money(m.valor)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                    title: Text(m.tudo ? 'Resgate de tudo' : _tipos[m.tipo]!, style: const TextStyle(fontSize: 18)),
+                    subtitle: Text('${dateBr(m.data)}${grande ? '\n${_valor(m)}' : ''}', style: const TextStyle(fontSize: 15)),
+                    trailing: grande ? null : Text(_valor(m), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
                     onTap: () => _movimento(context, mov: m),
                   ),
                   if (m != movs.last) const Divider(),
@@ -165,25 +173,29 @@ class _Body extends StatelessWidget {
     );
   }
 
-  Future<void> _movimento(BuildContext context, {String? tipo, Mov? mov}) => showModalBottomSheet(
+  Future<void> _movimento(BuildContext context, {String? tipo, Mov? mov}) => mov?.tipo == 'resgate'
+      ? openResgate(context, s, t, mov: mov)
+      : showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          showDragHandle: true,
+          backgroundColor: P.creme,
+          builder: (_) => _MovSheet(s, t, tipo: mov?.tipo ?? tipo!, mov: mov),
+        );
+}
+
+/// Abre a correção de um registro, já com o valor provável no campo (se houver).
+Future<void> corrigeMov(BuildContext context, AppState s, Titulo t, Mov mov, {int? sugestao}) => mov.tipo == 'resgate'
+    ? openResgate(context, s, t, mov: mov, sugestao: sugestao)
+    : showModalBottomSheet(
         context: context,
         isScrollControlled: true,
         showDragHandle: true,
         backgroundColor: P.creme,
-        builder: (_) => _MovSheet(s, t, tipo: mov?.tipo ?? tipo!, mov: mov),
+        builder: (_) => _MovSheet(s, t, tipo: mov.tipo, mov: mov, sugestao: sugestao),
       );
-}
 
-/// Abre a correção de um registro, já com o valor provável no campo (se houver).
-Future<void> corrigeMov(BuildContext context, AppState s, Titulo t, Mov mov, {int? sugestao}) => showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      backgroundColor: P.creme,
-      builder: (_) => _MovSheet(s, t, tipo: mov.tipo, mov: mov, sugestao: sugestao),
-    );
-
-/// Resgate, saldo do extrato, ou correção de um registro.
+/// Saldo do extrato, ou correção de uma aplicação ou de um saldo (o resgate tem tela própria).
 class _MovSheet extends StatefulWidget {
   final AppState s;
   final Titulo t;
@@ -238,9 +250,7 @@ class _MovSheetState extends State<_MovSheet> {
   @override
   Widget build(BuildContext context) {
     final d = widget.s.data!;
-    final snap = widget.s.carteira!.snapOf(widget.t);
     final (titulo, label, ajuda) = switch (widget.tipo) {
-      'resgate' => ('Resgate', 'Quanto você resgatou (bruto)?', 'O valor antes do imposto, como aparece no extrato. Hoje o título vale ${money(snap.gross, always: true)}.'),
       'saldo' => ('Saldo do extrato', 'Saldo bruto no extrato', 'Copie o saldo bruto do banco. Daqui em diante o app parte desse número. Zero = título resgatado.'),
       _ => ('Aplicação', 'Quanto você aplicou?', null),
     };
@@ -251,14 +261,6 @@ class _MovSheetState extends State<_MovSheet> {
           Text(widget.mov == null ? titulo : 'Corrigir: $titulo', style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 16),
           MoneyField(controller: _valor, label: label, helper: ajuda, big: true),
-          if (widget.tipo == 'resgate' && widget.mov == null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(
-                onPressed: () => setState(() => _valor.text = snap.gross.toStringAsFixed(2).replaceAll('.', ',')),
-                child: const Text('Resgatei tudo'),
-              ),
-            ),
           const SizedBox(height: 16),
           DateField(label: 'Data', value: _data, first: '2000-01-01', last: d.hoje, onChanged: (v) => setState(() => _data = v ?? d.hoje)),
           const SizedBox(height: 20),

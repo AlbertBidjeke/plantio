@@ -166,7 +166,15 @@ class Store {
         final atual = _titulo(db, id);
         atual
           ..remove('emissao_antiga')
+          ..remove('saque')
           ..addAll(t);
+      });
+
+  /// Quando dá para resgatar (ver [Titulo.saque]).
+  Future<void> marcaSaque(int id, String saque) => _change((db) {
+        final t = _titulo(db, id), v = _saque(saque);
+        if (v == null || !podePrenderDe(t['produto'] as String)) throw const StoreError('Confira quando dá para resgatar.');
+        t['saque'] = v;
       });
 
   Future<void> deleteTitulo(int id) => _change((db) {
@@ -177,17 +185,17 @@ class Store {
 
   // ------------------------------------------------------------------ aplicações, resgates e saldos
 
-  /// [type]: aplicacao, resgate ou saldo.
-  Future<void> addMov(int tituloId, {required String type, required String date, required int cents}) => _change((db) {
-        final mv = _lerMov({'tipo': type, 'data': date, 'valor_centavos': cents});
+  /// [type]: aplicacao, resgate ou saldo. [tudo]: o resgate zerou o título.
+  Future<void> addMov(int tituloId, {required String type, required String date, required int cents, bool tudo = false}) => _change((db) {
+        final mv = _lerMov({'tipo': type, 'data': date, 'valor_centavos': cents, 'tudo': tudo});
         _titulo(db, tituloId);
         final movs = db['movimentos'] as List;
         if (movs.length >= maxMovs) throw const StoreError('Limite de registros atingido');
         movs.add({'id': _nextId(db), 'titulo_id': tituloId, ...mv, 'conferido': true});
       });
 
-  Future<void> editMov(int id, {required String type, required String date, required int cents}) => _change((db) {
-        final mv = _lerMov({'tipo': type, 'data': date, 'valor_centavos': cents});
+  Future<void> editMov(int id, {required String type, required String date, required int cents, bool tudo = false}) => _change((db) {
+        final mv = _lerMov({'tipo': type, 'data': date, 'valor_centavos': cents, 'tudo': tudo});
         final atual = _mov(db, id);
         if (atual['tipo'] == 'aplicacao' && mv['tipo'] != 'aplicacao' && _outrasAplicacoes(db, atual) == 0) {
           throw const StoreError('O título precisa de pelo menos uma aplicação.');
@@ -196,7 +204,9 @@ class Store {
           ..['data'] = mv['data']
           ..['tipo'] = mv['tipo']
           ..['valor_centavos'] = mv['valor_centavos']
-          ..['conferido'] = true;
+          ..['conferido'] = true
+          ..remove('tudo');
+        if (mv['tudo'] == true) atual['tudo'] = true;
       });
 
   /// Resposta ao aviso de valor suspeito (de um registro ou de uma meta): troca só o valor, ou, sem [cents],
@@ -485,7 +495,18 @@ class Store {
       'vencimento': venc,
       'meta_id': metaId,
       if (produto == 'lci_lca' && b['emissao_antiga'] == true) 'emissao_antiga': true,
+      if (podePrenderDe(produto)) 'saque': ?_saque(b['saque']),
     };
+  }
+
+  /// O que não tiver a forma certa vira "não se sabe": não vale a pena recusar o título por isso.
+  static String? _saque(Object? x) {
+    if (x == saqueSempre || x == saqueNoVencimento) return x as String;
+    try {
+      return x == null ? null : _data(x);
+    } on StoreError {
+      return null;
+    }
   }
 
   Map<String, Object?> _lerMov(Map<String, Object?> b, {bool future = false}) {
@@ -495,7 +516,13 @@ class Store {
     if (data.compareTo('2000-01-01') < 0) throw const StoreError('Data antiga demais');
     if (!future && data.compareTo(today()) > 0) throw const StoreError('A data não pode ser no futuro');
     final valor = _inteiro(b['valor_centavos'], tipo == 'saldo' ? 0 : 1, 10000000000, 'valor');
-    return {'data': data, 'tipo': tipo, 'valor_centavos': valor, 'origem': b['origem'] == 'extrato' ? 'extrato' : 'manual'};
+    return {
+      'data': data,
+      'tipo': tipo,
+      'valor_centavos': valor,
+      'origem': b['origem'] == 'extrato' ? 'extrato' : 'manual',
+      if (tipo == 'resgate' && b['tudo'] == true) 'tudo': true,
+    };
   }
 
   /// Confere um arquivo inteiro (o do celular ou uma cópia): só passa o que tem forma e valores válidos.

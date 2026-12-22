@@ -20,8 +20,16 @@ class TituloDraft {
   int? metaId;
   bool emissaoAntiga = false; // LCI/LCA de 2026 comprada de outra pessoa
   bool nomeEditado = false;
+  String? saque; // null (não sei), saqueSempre, saqueNoVencimento ou 'data' (a partir de [saqueDe])
+  String? saqueDe;
 
   TituloDraft();
+
+  void leSaque(String? x) {
+    final fixo = x == null || x == saqueSempre || x == saqueNoVencimento;
+    saque = fixo ? x : 'data';
+    saqueDe = fixo ? null : x;
+  }
 
   factory TituloDraft.of(Titulo t) {
     final d = TituloDraft()
@@ -30,7 +38,8 @@ class TituloDraft {
       ..vencimento = t.vencimento
       ..metaId = t.metaId
       ..emissaoAntiga = t.emissaoAntiga
-      ..nomeEditado = true;
+      ..nomeEditado = true
+      ..leSaque(t.saque);
     d.taxa.text = t.taxa == null ? '' : t.taxa!.toStringAsFixed(t.taxa == t.taxa!.roundToDouble() ? 0 : 2).replaceAll('.', ',');
     d.banco.text = t.instituicao ?? '';
     d.nome.text = t.nome;
@@ -73,6 +82,7 @@ class TituloDraft {
       if (indexador == 'ipca' && (t < -5 || t > 30)) return 'Confira a taxa acima do IPCA.';
     }
     if (precisaVencimento && vencimento == null) return 'Escolha a data de vencimento.';
+    if (podePrenderDe(produto) && saque == 'data' && saqueDe == null) return 'Escolha a partir de quando dá para resgatar.';
     if ((nome.text.trim().isEmpty ? sugestao() : nome.text.trim()).isEmpty) return 'Dê um nome ao título.';
     if (produto == 'cdb' || produto == 'lci_lca') {
       if (banco.text.trim().isEmpty) return 'Diga o banco: é ele que conta para a garantia do FGC.';
@@ -89,6 +99,7 @@ class TituloDraft {
         'vencimento': precisaVencimento ? vencimento : null,
         'meta_id': metaId,
         'emissao_antiga': produto == 'lci_lca' && emissaoAntiga,
+        'saque': podePrenderDe(produto) ? (saque == 'data' ? saqueDe : saque) : null,
       };
 
   void dispose() {
@@ -278,6 +289,29 @@ class _TituloFormState extends State<TituloForm> {
             _nome();
           }),
         ),
+      ],
+      if (podePrenderDe(d.produto)) ...[
+        const SizedBox(height: 18),
+        const Text('Quando dá para resgatar?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        const Text('No comprovante, procure "liquidez" ou "carência".', style: TextStyle(fontSize: 16, color: P.apagado)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (v, nome) in const [(saqueSempre, 'Qualquer dia'), (saqueNoVencimento, 'Só no vencimento'), ('data', 'Depois de uma data'), (null, 'Não sei')])
+            ChoiceChip(
+              label: Text(nome),
+              selected: d.saque == v,
+              onSelected: (_) => setState(() => d.saque = v),
+              selectedColor: P.marinho,
+              labelStyle: TextStyle(fontSize: 17, color: d.saque == v ? Colors.white : P.tinta, fontWeight: FontWeight.w600),
+              showCheckmark: false,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            ),
+        ]),
+        if (d.saque == 'data') ...[
+          const SizedBox(height: 14),
+          DateField(label: 'Livre a partir de', typed: true, value: d.saqueDe, first: '2000-01-01', last: '2090-12-31', onChanged: (v) => setState(() => d.saqueDe = v)),
+        ],
       ],
       const SizedBox(height: 18),
       TextField(

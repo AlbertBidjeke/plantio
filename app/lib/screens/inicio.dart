@@ -13,6 +13,7 @@ import 'aniversarios.dart';
 import 'conferir.dart';
 import 'consultor.dart';
 import 'copia.dart';
+import 'resgate.dart';
 import 'titulo_page.dart';
 
 /// Início: quanto a pessoa tem, quanto rende por mês, a renda que ela quer, o que vence e as metas.
@@ -249,8 +250,10 @@ class InicioPage extends StatelessWidget {
                       ? 'Um título já venceu'
                       : (t.vencimento == d.hoje ? 'Um título vence hoje' : 'Um título vence em ${daysBetween(d.hoje, t.vencimento!)} dias'),
                   text: '${t.nome} · ${dateBr(t.vencimento!)}\n${money0(c.snapOf(t).net)} vão cair na sua conta (já sem imposto).',
-                  action: 'Registrar o resgate ou replantar',
-                  onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, t.id))),
+                  action: t.vencimento!.compareTo(d.hoje) <= 0 ? 'Registrar o resgate' : 'Ver o título',
+                  onAction: () => t.vencimento!.compareTo(d.hoje) <= 0
+                      ? openResgate(context, s, t)
+                      : Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, t.id))),
                 ),
               ],
               if (d.consultor case final k? when k.naHora(d.hoje) && d.titulos.isNotEmpty) ...[

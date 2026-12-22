@@ -1,4 +1,4 @@
-// O relatório do consultor em PDF (A4), feito no próprio celular.
+// Os relatórios (do consultor e do Imposto de Renda) em PDF (A4), feito no próprio celular.
 
 import 'dart:typed_data';
 
@@ -82,8 +82,8 @@ List<pw.Widget> _secao(Secao s) => [
 
 pw.Widget _tabela(Secao s) {
   // nomes à esquerda; dinheiro e percentuais à direita, para comparar um embaixo do outro
-  const direita = {'Bruto', 'Líquido', 'Parte', 'Guardado', 'Feito', 'Valor'};
-  const largos = {'Título', 'Meta'};
+  bool aDireita(String c) => const {'Bruto', 'Líquido', 'Parte', 'Guardado', 'Feito', 'Valor', 'Valor líquido', 'Hoje'}.contains(c) || c.startsWith('31/12');
+  const largos = {'Título', 'Meta', 'Ficha'};
   return pw.TableHelper.fromTextArray(
     headers: [for (final c in s.colunas) latino(c)],
     data: [for (final l in s.linhas) [for (final x in l) latino(x)]],
@@ -95,7 +95,7 @@ pw.Widget _tabela(Secao s) {
     columnWidths: {
       for (final (i, c) in s.colunas.indexed) i: largos.contains(c) ? const pw.FlexColumnWidth(2.4) : (c == 'Guardado' ? const pw.FlexColumnWidth(2) : const pw.FlexColumnWidth(1.35)),
     },
-    headerAlignments: {for (final (i, c) in s.colunas.indexed) i: direita.contains(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft},
-    cellAlignments: {for (final (i, c) in s.colunas.indexed) i: direita.contains(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft},
+    headerAlignments: {for (final (i, c) in s.colunas.indexed) i: aDireita(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft},
+    cellAlignments: {for (final (i, c) in s.colunas.indexed) i: aDireita(c) ? pw.Alignment.centerRight : pw.Alignment.centerLeft},
   );
 }

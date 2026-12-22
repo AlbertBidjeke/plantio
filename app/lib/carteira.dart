@@ -35,6 +35,16 @@ class MonthEarn {
   const MonthEarn(this.month, this.earned);
 }
 
+/// Um título de onde dá para tirar o dinheiro de que a pessoa precisa, e o que isso custa.
+class OpcaoResgate {
+  final Titulo t;
+  final ContaResgate conta;
+  final double rendaPerdida; // quanto a renda por mês diminui
+  final bool venceu;
+  final int? diasIof, diasIr; // quantos dias faltam para acabar o IOF ou para o imposto cair (até 30)
+  const OpcaoResgate(this.t, this.conta, this.rendaPerdida, {this.venceu = false, this.diasIof, this.diasIr});
+}
+
 class Carteira {
   final AppData d;
   late final Curves curves = Curves(d.selic, d.ipca);
@@ -222,6 +232,76 @@ class Carteira {
         if (n != null && n <= days && (best == null || n < best)) best = n;
       }
       if (best != null) out.add((t, best));
+    }
+    return out;
+  }
+
+  OpcaoResgate _opcao(Titulo t, double liquido) {
+    final k = calcs[t.id]!, total = snapOf(t);
+    // o título inteiro: sem isto, o arredondamento deixaria um centavo para trás
+    final conta = liquido >= total.net - 0.01 ? k.contaResgate(hoje, total.gross, tudo: true) : k.paraReceber(hoje, liquido);
+    final venceu = t.vencimento != null && t.vencimento!.compareTo(hoje) <= 0;
+    int? iof, ir;
+    if (t.tabelaRegressiva && !venceu && conta.imposto > 0.005) {
+      final dias = daysBetween(k.openLotDates(hoje).first, hoje); // o resgate começa pela aplicação mais antiga
+      if (dias < 30) {
+        iof = 30 - dias;
+      } else {
+        final n = daysToNextIrBracket(dias);
+        if (n != null && n <= 30) ir = n;
+      }
+    }
+    return OpcaoResgate(t, conta, conta.bruto * netMonthlyRate(t), venceu: venceu, diasIof: iof, diasIr: ir);
+  }
+
+  /// Títulos com dinheiro que hoje não dá para resgatar, do que fica livre primeiro ao último.
+  List<Titulo> get presos => [for (final t in abertos) if (t.livre(hoje) == false) t]..sort((a, b) => (a.livreEm ?? '9').compareTo(b.livreEm ?? '9'));
+
+  /// Quanto cairia na conta resgatando hoje: o que com certeza está livre e o que ainda não se sabe.
+  (double, double) livreHoje() {
+    var livre = 0.0, duvida = 0.0;
+    for (final t in abertos) {
+      final l = t.livre(hoje), v = snapOf(t).net;
+      if (l == true) livre += v;
+      if (l == null) duvida += v;
+    }
+    return (livre, duvida);
+  }
+
+  /// Vencido primeiro (parou de render), depois o que com certeza está livre, depois o que falta confirmar.
+  int _ordemLivre(Titulo t) => t.vencimento != null && t.vencimento!.compareTo(hoje) <= 0 ? 0 : (t.livre(hoje) == true ? 1 : 2);
+
+  /// De qual título tirar [liquido] reais (o que cai na conta): os livres antes, e do que paga menos imposto para o
+  /// que paga mais. Só entram os que têm o valor inteiro e não estão presos.
+  List<OpcaoResgate> ondeTirar(double liquido) {
+    if (liquido <= 0) return const [];
+    return [for (final t in abertos) if (t.livre(hoje) != false && snapOf(t).net >= liquido - 0.005) _opcao(t, liquido)]..sort((a, b) {
+        final o = _ordemLivre(a.t).compareTo(_ordemLivre(b.t));
+        if (o != 0) return o;
+        final x = (a.conta.imposto * 100).round().compareTo((b.conta.imposto * 100).round());
+        return x != 0 ? x : a.rendaPerdida.compareTo(b.rendaPerdida);
+      });
+  }
+
+  /// Nenhum título sozinho tem [liquido]: junta vários, os livres antes, começando pelos que pagam menos imposto por
+  /// real recebido. Vazio se nem tudo o que não está preso chega lá.
+  List<OpcaoResgate> juntar(double liquido) {
+    final (livre, duvida) = livreHoje();
+    if (liquido <= 0 || livre + duvida < liquido - 0.005) return const [];
+    double peso(Titulo t) => snapOf(t).tax / math.max(0.01, snapOf(t).net);
+    final ordem = [for (final t in abertos) if (t.livre(hoje) != false) t]..sort((a, b) {
+        final o = _ordemLivre(a).compareTo(_ordemLivre(b));
+        if (o != 0) return o;
+        final x = peso(a).compareTo(peso(b));
+        return x != 0 ? x : netMonthlyRate(a).compareTo(netMonthlyRate(b));
+      });
+    final out = <OpcaoResgate>[];
+    var falta = liquido;
+    for (final t in ordem) {
+      if (falta <= 0.005) break;
+      final o = _opcao(t, math.min(falta, snapOf(t).net));
+      out.add(o);
+      falta -= o.conta.liquido;
     }
     return out;
   }

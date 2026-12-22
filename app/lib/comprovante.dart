@@ -7,6 +7,7 @@ import 'model.dart';
 class Comprovante {
   final int? cents;
   final String? data, produto, indexador, vencimento, banco;
+  final String? saque; // quando dá para resgatar (ver Titulo.saque)
   final double? taxa;
   /// O ano no nome do Tesouro ("Tesouro IPCA+ 2035"), quando a data do vencimento não aparece.
   final String? ano;
@@ -16,7 +17,7 @@ class Comprovante {
   final String texto;
   /// Os campos achados por uma correção anterior (ver aprendizado.dart).
   final Set<String> aprendidos;
-  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.ano, this.resgate = false, this.texto = '', this.aprendidos = const {}});
+  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.saque, this.ano, this.resgate = false, this.texto = '', this.aprendidos = const {}});
 
   Comprovante com({int? cents, String? data, String? indexador, double? taxa, String? vencimento, String? banco, required Set<String> aprendidos}) => Comprovante(
         cents: cents ?? this.cents,
@@ -26,6 +27,7 @@ class Comprovante {
         taxa: taxa ?? this.taxa,
         vencimento: vencimento ?? this.vencimento,
         banco: banco ?? this.banco,
+        saque: saque,
         ano: ano,
         resgate: resgate,
         texto: texto,
@@ -172,11 +174,13 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
 
   // --- datas ---
   String? data, vencimento;
+  final carencias = <String>{};
   final passadas = <String>[], futuras = <String>{};
   for (final (i, l) in ls.indexed) {
     for (final d in _datas(l)) {
       final antes = l.substring(0, l.indexOf(RegExp(r'\d')));
       final rotulo = antes.trim().isEmpty && i > 0 && _datas(ls[i - 1]).isEmpty ? ls[i - 1] : antes;
+      if (rotulo.contains('carencia')) carencias.add(d);
       if (rotulo.contains('carencia') || rotulo.contains('nascimento')) continue;
       if (RegExp(r'venc').hasMatch(rotulo)) {
         // só vale como vencimento do título se ele ainda vai chegar
@@ -209,6 +213,15 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
     }
   }
 
+  // --- quando dá para resgatar: com carência, só depois dela; se o papel diz as duas coisas, fica em branco ---
+  String? saque;
+  if (produto == 'cdb' || produto == 'lci_lca') {
+    final diaria = RegExp(r'\b(?:liquidez|resgate)\s*:?\s*(?:diari[ao]|imediat[ao]|a qualquer (?:momento|hora|dia|tempo)|d\s?\+\s?[01]\b)').hasMatch(tudo);
+    final noFim = RegExp(r'\b(?:liquidez|resgate)\s*:?\s*(?:(?:somente|so|apenas)\s+)?(?:no|ao|em)\s+vencimento|\bsem liquidez\b').hasMatch(tudo);
+    if (diaria != noFim) saque = noFim ? saqueNoVencimento : (carencias.isEmpty ? saqueSempre : (carencias.length == 1 ? carencias.first : null));
+    if (!diaria && !noFim && carencias.length == 1) saque = carencias.first;
+  }
+
   final aplicou = RegExp(r'aplica|investi|compra').hasMatch(tudo);
   return Comprovante(
     texto: texto,
@@ -219,6 +232,7 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
     taxa: taxa,
     vencimento: vencimento,
     banco: banco,
+    saque: saque,
     ano: RegExp(r'tesouro\s[a-z+\s-]{3,30}(20[2-9]\d)\b').firstMatch(tudo)?[1],
     resgate: RegExp(r'(comprovante|solicitacao|confirmacao) de resgate|resgate (realizado|efetuado|solicitado|concluido)|valor (do resgate|resgatado)|voce resgatou').hasMatch(tudo) ||
         (!aplicou && RegExp(r'^resgate\b', multiLine: true).hasMatch(tudo)),

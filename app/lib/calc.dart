@@ -212,7 +212,30 @@ class Snap {
   Snap operator +(Snap o) => Snap(invested + o.invested, gross + o.gross, tax + o.tax);
 }
 
-const _order = {'aplicacao': 0, 'resgate': 1, 'saldo': 2};
+/// O que saiu de uma aplicação num resgate. [ir]: 0 isento, 0.05 LCI/LCA nova, null tabela regressiva.
+class Saque {
+  final String data;
+  final double custo, bruto, imposto;
+  final double? ir;
+  const Saque(this.data, this.custo, this.bruto, this.imposto, this.ir);
+  double get liquido => math.max(0.0, bruto - custo - imposto);
+}
+
+/// A conta de um resgate: do valor bruto ao que cai na conta.
+class ContaResgate {
+  final double custo, bruto, imposto;
+  final double vale; // quanto o título valia no dia, bruto
+  final bool tudo;
+  const ContaResgate(this.custo, this.bruto, this.imposto, this.vale, {this.tudo = false});
+  double get liquido => bruto - imposto;
+  double get rendimento => liquido - custo; // já sem imposto
+  double get sobra => tudo ? 0 : math.max(0.0, vale - bruto); // continua aplicado
+  double get alem => tudo ? 0 : math.max(0.0, bruto - vale); // mais do que o título tinha
+}
+
+/// No mesmo dia, a aplicação vem antes; resgate e saldo valem na ordem em que foram registrados
+/// (quem confere o saldo e depois resgata tira do saldo conferido).
+const _order = {'aplicacao': 0, 'resgate': 1, 'saldo': 1};
 
 /// A conta de um título: aplicações em parcelas, resgates das mais antigas, saldo do extrato corrigindo a curva.
 class TituloCalc {
@@ -232,29 +255,42 @@ class TituloCalc {
 
   double _value(_Lot l, String date) => l.principal * l.remaining * l.k * curve.factor(l.date, _cap(date));
 
-  List<_Lot> _lots(String date) {
+  /// [sacou] recebe cada parte resgatada; [sobrou], o que o banco pagou além do valor estimado pelo app.
+  List<_Lot> _lots(String date, {void Function(_Lot l, String data, double custo, double bruto)? sacou, void Function(_Lot l, String data, double valor)? sobrou}) {
     final lots = <_Lot>[];
     for (final m in movs) {
       if (m.data.compareTo(date) > 0) break;
       switch (m.tipo) {
         case 'aplicacao':
           lots.add(_Lot(m.data, m.valor));
+        case 'resgate' when m.tudo:
+          // o valor do banco vale mais que a estimativa: a diferença se divide entre as aplicações
+          final v = lots.fold(0.0, (a, l) => a + (l.remaining > 0 ? _value(l, m.data) : 0));
+          for (final l in lots) {
+            if (l.remaining > 0 && v > 0) sacou?.call(l, m.data, l.principal * l.remaining, _value(l, m.data) * m.valor / v);
+            l.remaining = 0;
+          }
         case 'resgate':
           var left = m.valor;
+          _Lot? ultimo;
           for (final l in lots) {
             if (left <= 1e-9) break;
             if (l.remaining <= 0) continue;
             final v = _value(l, m.data);
             if (v <= 0) continue;
             final take = math.min(v, left);
+            sacou?.call(l, m.data, l.principal * l.remaining * take / v, take);
+            ultimo = l;
             l.remaining *= 1 - take / v;
             if (l.remaining < 1e-9) l.remaining = 0;
             left -= take;
           }
+          if (left > 0.005 && ultimo != null) sobrou?.call(ultimo, m.data, left);
         case 'saldo':
           final v = lots.fold(0.0, (a, l) => a + (l.remaining > 0 ? _value(l, m.data) : 0));
           if (m.valor <= 0) {
             for (final l in lots) {
+              if (l.remaining > 0) sacou?.call(l, m.data, l.principal * l.remaining, _value(l, m.data));
               l.remaining = 0;
             }
           } else if (v > 0) {
@@ -277,17 +313,73 @@ class TituloCalc {
       final v = _value(l, date);
       invested += base;
       gross += v;
-      final earn = math.max(0.0, v - base);
-      final fixo = t.irFixo(l.date);
-      if (fixo != null) {
-        tax += earn * fixo;
-        continue;
-      }
-      final days = daysBetween(l.date, end);
-      final iof = earn * iofRate(days);
-      tax += iof + (earn - iof) * irRate(days);
+      tax += _imposto(l.date, end, math.max(0.0, v - base));
     }
     return Snap(invested, gross, tax);
+  }
+
+  /// IR e IOF sobre o rendimento [earn] do dinheiro aplicado em [de] e resgatado em [ate].
+  double _imposto(String de, String ate, double earn) {
+    final fixo = t.irFixo(de);
+    if (fixo != null) return earn * fixo;
+    final days = daysBetween(de, ate);
+    final iof = earn * iofRate(days);
+    return iof + (earn - iof) * irRate(days);
+  }
+
+  /// A mesma conta sem um dos registros (para corrigir um resgate, ele próprio não pode contar).
+  TituloCalc sem(int movId) => TituloCalc(t, [for (final m in movs) if (m.id != movId) m], curve);
+
+  /// Quanto de imposto e quanto cai na conta ao resgatar [bruto] em [date]. [tudo]: zera o título por esse valor.
+  ContaResgate contaResgate(String date, double bruto, {bool tudo = false}) => _conta(_lots(date), date, bruto, tudo);
+
+  /// O caminho inverso: quanto resgatar (bruto) para cair [liquido] na conta.
+  ContaResgate paraReceber(String date, double liquido, {bool tudo = false}) {
+    final lots = _lots(date);
+    var a = 0.0, b = math.max(1.0, liquido);
+    // o líquido sempre cresce com o bruto: acha um teto e fecha pela metade
+    for (var i = 0; i < 60 && _conta(lots, date, b, tudo).liquido < liquido; i++) {
+      b *= 2;
+    }
+    for (var i = 0; i < 80; i++) {
+      final m = (a + b) / 2;
+      _conta(lots, date, m, tudo).liquido < liquido ? a = m : b = m;
+    }
+    return _conta(lots, date, b, tudo);
+  }
+
+  ContaResgate _conta(List<_Lot> lots, String date, double bruto, bool tudo) {
+    final abertos = [for (final l in lots) if (l.remaining > 0) l], end = _cap(date);
+    final vale = abertos.fold(0.0, (a, l) => a + _value(l, date));
+    var custo = 0.0, imposto = 0.0, left = bruto;
+    for (final l in abertos) {
+      final v = _value(l, date), base = l.principal * l.remaining;
+      if (v <= 0) continue;
+      final sai = tudo ? v * bruto / vale : math.min(v, left);
+      final c = tudo ? base : base * sai / v;
+      custo += c;
+      imposto += _imposto(l.date, end, math.max(0.0, sai - c));
+      left -= sai;
+      if (!tudo && left <= 0) break;
+    }
+    if (!tudo && left > 0 && abertos.isNotEmpty) imposto += _imposto(abertos.last.date, end, left);
+    return ContaResgate(custo, bruto, imposto, vale, tudo: tudo);
+  }
+
+  /// O que foi resgatado no ano, aplicação por aplicação, e quanto o banco pagou além do estimado.
+  (List<Saque>, double) saquesDoAno(int ano) {
+    final out = <Saque>[];
+    var alem = 0.0;
+    void soma(_Lot l, String data, double custo, double bruto) {
+      if (!data.startsWith('$ano-')) return;
+      out.add(Saque(data, custo, bruto, _imposto(l.date, _cap(data), math.max(0.0, bruto - custo)), t.irFixo(l.date)));
+    }
+
+    _lots('$ano-12-31', sacou: soma, sobrou: (l, data, v) {
+      soma(l, data, 0, v); // é rendimento também: o valor do banco vale mais que a estimativa
+      if (data.startsWith('$ano-')) alem += v;
+    });
+    return (out, alem);
   }
 
   /// Data da aplicação mais antiga ainda investida e a mais nova (para o aviso da faixa do IR).

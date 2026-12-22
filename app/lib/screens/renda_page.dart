@@ -10,6 +10,7 @@ import '../format.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'imposto.dart';
 
 class RendaPage extends StatelessWidget {
   final AppState s;
@@ -162,6 +163,21 @@ class RendaPage extends StatelessWidget {
               ),
             ]),
           ),
+          if (d.titulos.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Box(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                minTileHeight: 72,
+                leading: const Icon(Icons.request_quote_outlined, size: 30, color: P.douradoTexto),
+                title: const Text('Resumo para o Imposto de Renda'),
+                subtitle: const Text('Saldos em 31/12 e o que você resgatou no ano.', style: TextStyle(fontSize: 16)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openImposto(context, s),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           Row(children: [
             Expanded(child: _Taxa('Selic', selic)),

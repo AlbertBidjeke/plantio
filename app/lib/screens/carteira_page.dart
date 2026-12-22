@@ -9,6 +9,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'aporte.dart';
+import 'preciso.dart';
 import 'titulo_page.dart';
 
 class CarteiraPage extends StatefulWidget {
@@ -82,6 +83,21 @@ class _CarteiraPageState extends State<CarteiraPage> {
               ],
             ]),
           ),
+          if (abertos.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Box(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                minTileHeight: 72,
+                leading: const Icon(Icons.savings_outlined, size: 30, color: P.douradoTexto),
+                title: const Text('Preciso de dinheiro'),
+                subtitle: const Text('Compare de qual título sai menos imposto.', style: TextStyle(fontSize: 16)),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openPreciso(context, s),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           SectionTitle('Seus títulos', action: 'Novo aporte', onAction: () => openAporte(context, s)),
           const SizedBox(height: 8),
@@ -113,10 +129,13 @@ class _CarteiraPageState extends State<CarteiraPage> {
             Box(
               child: Column(children: [
                 for (final b in fgc) ...[
-                  Row(children: [
-                    Expanded(child: Text(b.name, style: const TextStyle(fontWeight: FontWeight.w700))),
-                    Text('${money0(b.value)} de 250 mil', style: TextStyle(fontSize: 16, color: b.share >= 0.8 ? P.douradoTexto : P.apagado, fontWeight: b.share >= 0.8 ? FontWeight.w700 : null)),
-                  ]),
+                  SizedBox(
+                    width: double.infinity,
+                    child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, children: [
+                      Text(b.name, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      Text('${money0(b.value)} de 250 mil', style: TextStyle(fontSize: 16, color: b.share >= 0.8 ? P.douradoTexto : P.apagado, fontWeight: b.share >= 0.8 ? FontWeight.w700 : null)),
+                    ]),
+                  ),
                   const SizedBox(height: 8),
                   Bar(b.share, color: b.share > 1 ? P.vermelho : (b.share >= 0.8 ? P.dourado : P.marinho), height: 10),
                   if (b != fgc.last) const SizedBox(height: 16),

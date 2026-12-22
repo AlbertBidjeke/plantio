@@ -68,6 +68,9 @@ class Titulo {
   final int? metaId;
   /// LCI/LCA comprada de outra pessoa (mercado secundário) a partir de 2027, mas emitida até 2026: continua isenta.
   final bool emissaoAntiga;
+  /// Quando dá para resgatar o CDB ou a LCI/LCA: [saqueSempre], [saqueNoVencimento] ou a data (AAAA-MM-DD) a partir
+  /// da qual está livre. null: a pessoa ainda não disse.
+  final String? saque;
   const Titulo({
     required this.id,
     required this.nome,
@@ -78,7 +81,24 @@ class Titulo {
     this.vencimento,
     this.metaId,
     this.emissaoAntiga = false,
+    this.saque,
   });
+
+  /// Só CDB e LCI/LCA podem ficar presos: o Tesouro é recomprado todo dia útil, e a poupança sai na hora.
+  bool get podePrender => podePrenderDe(produto);
+
+  /// Dá para resgatar em [dia]? null: não se sabe.
+  bool? livre(String dia) {
+    if (!podePrender || (vencimento != null && vencimento!.compareTo(dia) <= 0)) return true;
+    return switch (saque) { null => null, saqueSempre => true, saqueNoVencimento => false, final data => data.compareTo(dia) <= 0 };
+  }
+
+  /// Para quem está preso: o dia em que fica livre (o vencimento, se vier antes da data marcada).
+  String? get livreEm {
+    final data = saque == saqueSempre || saque == saqueNoVencimento ? null : saque;
+    if (data == null || vencimento == null) return data ?? vencimento;
+    return data.compareTo(vencimento!) < 0 ? data : vencimento;
+  }
 
   /// CDB e Tesouro: imposto que cai com o tempo (22,5% a 15%) e IOF nos primeiros 30 dias.
   bool get tabelaRegressiva => irFixo('') == null;
@@ -116,8 +136,12 @@ class Titulo {
         vencimento: j['vencimento'] as String?,
         metaId: j['meta_id'] as int?,
         emissaoAntiga: j['emissao_antiga'] == true,
+        saque: j['saque'] as String?,
       );
 }
+
+const saqueSempre = 'sempre', saqueNoVencimento = 'vencimento';
+bool podePrenderDe(String produto) => produto == 'cdb' || produto == 'lci_lca';
 
 double? irFixoDe(String produto, String data, {bool emissaoAntiga = false}) => switch (produto) {
       'poupanca' => 0,
@@ -133,10 +157,12 @@ class Mov {
   final String origem;
   /// O valor já passou pela conferência (ao digitar, ou a pessoa disse que está certo). Registros de versões antigas não têm.
   final bool conferido;
-  const Mov(this.id, this.tituloId, this.data, this.tipo, this.cents, [this.origem = 'manual', this.conferido = false]);
+  /// Resgate de tudo: o título fica zerado, mesmo que o banco tenha pago um pouco mais ou menos que a estimativa.
+  final bool tudo;
+  const Mov(this.id, this.tituloId, this.data, this.tipo, this.cents, [this.origem = 'manual', this.conferido = false, this.tudo = false]);
   double get valor => cents / 100;
   factory Mov.fromJson(Map<String, dynamic> j) =>
-      Mov(j['id'] as int, j['titulo_id'] as int, j['data'] as String, j['tipo'] as String, (j['valor_centavos'] as num).toInt(), (j['origem'] as String?) ?? 'manual', j['conferido'] == true);
+      Mov(j['id'] as int, j['titulo_id'] as int, j['data'] as String, j['tipo'] as String, (j['valor_centavos'] as num).toInt(), (j['origem'] as String?) ?? 'manual', j['conferido'] == true, j['tudo'] == true);
 }
 
 class Meta {

@@ -224,10 +224,7 @@ class _RelatorioPageState extends State<RelatorioPage> {
                       padding: EdgeInsets.only(top: 12),
                       child: Notice(icon: Icons.visibility_off_outlined, title: 'Valores escondidos só aqui', text: 'No arquivo, os valores em reais aparecem.'),
                     ),
-                  for (final x in r.secoes) ...[
-                    const SizedBox(height: 16),
-                    Box(padding: const EdgeInsets.all(18), child: _secao(x)),
-                  ],
+                  for (final x in r.secoes) SecaoNaTela(x),
                   const SizedBox(height: 16),
                   Text(r.rodape, style: const TextStyle(fontSize: 15, color: P.apagado)),
                 ]),
@@ -244,9 +241,20 @@ class _RelatorioPageState extends State<RelatorioPage> {
           }),
         ),
       );
+}
 
-  /// Na tela estreita, cada linha da tabela vira um bloco: o nome em cima e o resto embaixo.
-  Widget _secao(Secao x) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+/// Uma parte do relatório. Na tela estreita, cada linha da tabela vira um bloco: o nome em cima e o resto embaixo.
+class SecaoNaTela extends StatelessWidget {
+  final Secao x;
+  const SecaoNaTela(this.x, {super.key});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: Box(padding: const EdgeInsets.all(18), child: _conteudo()),
+      );
+
+  Widget _conteudo() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(x.titulo, style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: P.marinho)),
         const SizedBox(height: 6),
         for (final (i, l) in x.linhas.indexed) ...[

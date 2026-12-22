@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dates.dart';
 import 'format.dart';
+import 'model.dart';
 import 'state.dart';
 import 'theme.dart';
 
@@ -340,14 +341,28 @@ class KV extends StatelessWidget {
   final bool bold;
   const KV(this.k, this.v, {super.key, this.color, this.bold = false});
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(children: [
-          Expanded(child: Text(k, style: const TextStyle(fontSize: 17, color: P.texto))),
-          Text(v, style: TextStyle(fontSize: 18, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color ?? P.tinta, fontFeatures: const [FontFeature.tabularFigures()])),
-        ]),
-      );
+  Widget build(BuildContext context) {
+    final nome = Text(k, style: const TextStyle(fontSize: 17, color: P.texto));
+    final valor = Text(v, style: TextStyle(fontSize: 18, fontWeight: bold ? FontWeight.w700 : FontWeight.w600, color: color ?? P.tinta, fontFeatures: const [FontFeature.tabularFigures()]));
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      // com letra grande, o valor desce para a linha de baixo quando não cabe ao lado
+      child: MediaQuery.textScalerOf(context).scale(10) > 12.5
+          ? SizedBox(width: double.infinity, child: Wrap(alignment: WrapAlignment.spaceBetween, spacing: 12, children: [nome, valor]))
+          : Row(children: [Expanded(child: nome), const SizedBox(width: 8), valor]),
+    );
+  }
 }
+
+/// "Resgate a qualquer dia", "Resgate só no vencimento"... null: não se sabe.
+String? saqueTexto(Titulo t) => !t.podePrender
+    ? null
+    : switch (t.saque) {
+        null => null,
+        saqueSempre => 'Resgate a qualquer dia',
+        saqueNoVencimento => 'Resgate só no vencimento',
+        final data => 'Resgate a partir de ${dateBr(data)}',
+      };
 
 /// Recarrega quando os valores são escondidos ou mostrados (o olho do topo).
 class Discreet extends StatelessWidget {

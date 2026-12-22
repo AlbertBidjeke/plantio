@@ -16,6 +16,9 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'titulo_form.dart';
 
+/// O dinheiro de um resgate que vai para outro título: quanto caiu na conta e de onde veio.
+typedef Replantio = ({int cents, Titulo de});
+
 /// [lido]: o que foi achado num comprovante; os campos já abrem preenchidos para a pessoa conferir.
 Future<void> openAporte(BuildContext context, AppState s, {int? tituloId, Comprovante? lido}) =>
     Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => AportePage(s, tituloId: tituloId, lido: lido)));
@@ -24,7 +27,8 @@ class AportePage extends StatefulWidget {
   final AppState s;
   final int? tituloId;
   final Comprovante? lido;
-  const AportePage(this.s, {super.key, this.tituloId, this.lido});
+  final Replantio? replantio;
+  const AportePage(this.s, {super.key, this.tituloId, this.lido, this.replantio});
   @override
   State<AportePage> createState() => _AportePageState();
 }
@@ -42,12 +46,17 @@ class _AportePageState extends State<AportePage> {
   void initState() {
     super.initState();
     // padrão: o título da aplicação mais recente (quem aplica todo mês costuma repetir o mesmo)
-    final abertos = {for (final t in widget.s.carteira!.abertos) t.id};
+    final r = widget.replantio;
+    final abertos = {for (final t in widget.s.carteira!.abertos) if (t.id != r?.de.id) t.id};
     Mov? ultima;
     for (final m in widget.s.data!.movs) {
       if (m.tipo == 'aplicacao' && abertos.contains(m.tituloId) && (ultima == null || m.data.compareTo(ultima.data) >= 0)) ultima = m;
     }
     _titulo = widget.tituloId ?? ultima?.tituloId;
+    if (r != null) {
+      _valor.text = money(r.cents / 100, always: true).replaceAll(RegExp(r'[^\d.,]'), '');
+      if (widget.s.data!.meta(r.de.metaId) != null) _draft.metaId = r.de.metaId; // continua guardado para a mesma meta
+    }
     final lido = widget.lido;
     if (lido != null) {
       _preenche(lido);
@@ -115,6 +124,7 @@ class _AportePageState extends State<AportePage> {
     _draft.taxa.text = x.taxa == null ? '' : x.taxa!.toString().replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
     _draft.vencimento = x.vencimento;
     if (x.banco != null) _draft.banco.text = x.banco!;
+    _draft.leSaque(x.saque);
     _draft.nome.text = _draft.sugestao();
   }
 
@@ -222,11 +232,11 @@ class _AportePageState extends State<AportePage> {
         saldo = parseCents(_saldo.text);
         if (saldo == null) return showMsg(context, 'Confira o saldo de hoje.');
       }
-      if (!await confereValor(context, cents, s.data!.movs) || !mounted) return;
+      if ((cents != widget.replantio?.cents && !await confereValor(context, cents, s.data!.movs)) || !mounted) return;
       setState(() => _busy = true);
       err = await s.run(() => s.store.createTitulo(_draft.toJson(), date: _data, cents: cents, balanceCents: saldo, balanceDate: s.data!.hoje));
     } else {
-      if (!await confereValor(context, cents, s.data!.movs) || !mounted) return;
+      if ((cents != widget.replantio?.cents && !await confereValor(context, cents, s.data!.movs)) || !mounted) return;
       setState(() => _busy = true);
       err = await s.run(() => s.store.addMov(_titulo!, type: 'aplicacao', date: _data, cents: cents));
     }
@@ -265,12 +275,15 @@ class _AportePageState extends State<AportePage> {
         child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
           if (widget.lido != null) _lido(widget.lido!) else Box(
             padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-            child: const Row(children: [
-              Mascot(size: 72, cena: Cena.plantando),
-              SizedBox(width: 12),
+            child: Row(children: [
+              const Mascot(size: 72, cena: Cena.plantando),
+              const SizedBox(width: 12),
               Expanded(
-                child: Text('O valor, a taxa e o vencimento estão no comprovante da aplicação, no app do banco ou da corretora.',
-                    style: TextStyle(fontSize: 16, color: P.texto)),
+                child: Text(
+                    widget.replantio == null
+                        ? 'O valor, a taxa e o vencimento estão no comprovante da aplicação, no app do banco ou da corretora.'
+                        : 'Este é o dinheiro que saiu de ${widget.replantio!.de.nome}. Se aplicou só uma parte, mude o valor.',
+                    style: const TextStyle(fontSize: 16, color: P.texto)),
               ),
             ]),
           ),
@@ -318,9 +331,8 @@ class _AportePageState extends State<AportePage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Text('Com este aporte, sua renda por mês sobe para', style: TextStyle(fontSize: 17, color: P.azulClaro)),
                   const SizedBox(height: 4),
-                  Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+                  Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 10, children: [
                     Text(money0(p.$1), style: const TextStyle(fontFamily: serif, fontSize: 30, fontWeight: FontWeight.w700, color: Colors.white)),
-                    const SizedBox(width: 10),
                     Text('+ ${money(p.$2)}', style: const TextStyle(fontSize: 18, color: P.verdeClaro, fontWeight: FontWeight.w700)),
                   ]),
                 ]),
