@@ -43,8 +43,20 @@ class Pessoa {
   final bool lembreteAtivo;
   /// 'renda', 'metas' ou 'ambos': muda a ordem do Início.
   final String objetivo;
-  const Pessoa(this.id, this.nome, this.rendaAlvoCents, this.diaLembrete, this.lembreteAtivo, [this.objetivo = 'ambos']);
+  /// O plano: juntar este total (em dinheiro de hoje). null: a meta é a renda por mês, [rendaAlvoCents].
+  final int? totalAlvoCents;
+  /// INSS e outras rendas que a pessoa já descontou da renda que quer.
+  final int outrasRendasCents;
+  final String? planoPrazo; // AAAA-MM
+  /// O mês (AAAA-MM) em que o valor do plano foi dito: é de quando é o "dinheiro de hoje" dele.
+  final String? planoDesde;
+  /// Até este mês (AAAA-MM), sem ele, o app não fala do ritmo dos aportes.
+  final String? ritmoQuietoAte;
+  static const minTotal = 100000; // R$ 1.000
+  const Pessoa(this.id, this.nome, this.rendaAlvoCents, this.diaLembrete, this.lembreteAtivo,
+      [this.objetivo = 'ambos', this.totalAlvoCents, this.outrasRendasCents = 0, this.planoPrazo, this.planoDesde, this.ritmoQuietoAte]);
   double get rendaAlvo => rendaAlvoCents / 100;
+  bool get porTotal => totalAlvoCents != null;
   factory Pessoa.fromJson(Map<String, dynamic> j) => Pessoa(
         j['id'] as int,
         j['nome'] as String,
@@ -52,6 +64,11 @@ class Pessoa {
         (j['dia_lembrete'] as num?)?.toInt() ?? 5,
         j['lembrete_ativo'] == true,
         (j['objetivo'] as String?) ?? 'ambos',
+        j['total_alvo_centavos'] as int?,
+        (j['outras_rendas_centavos'] as int?) ?? 0,
+        j['plano_prazo'] as String?,
+        j['plano_desde'] as String?,
+        j['ritmo_quieto_ate'] as String?,
       );
 }
 

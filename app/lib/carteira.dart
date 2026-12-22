@@ -45,6 +45,9 @@ class OpcaoResgate {
   const OpcaoResgate(this.t, this.conta, this.rendaPerdida, {this.venceu = false, this.diasIof, this.diasIr});
 }
 
+/// Os valores do plano corrigidos, em centavos, e quanto os preços subiram de [desde] até o mês antes de [ate].
+typedef CorrecaoDoPlano = ({double alta, String desde, String ate, int? total, int? renda, int? outras});
+
 class Carteira {
   final AppData d;
   late final Curves curves = Curves(d.selic, d.ipca);
@@ -114,13 +117,104 @@ class Carteira {
     return rendaMensal() / g;
   }
 
+  /// A inflação dos últimos 12 meses, por mês (sem contar queda de preços).
+  double get _inflacaoMes => math.max(0.0, math.pow(1 + ipca12m(d.ipca), 1 / 12) - 1);
+
   /// Renda mensal acima da inflação (o que sobra depois de repor o poder de compra).
-  double rendaReal() {
-    final infl = math.pow(1 + ipca12m(d.ipca), 1 / 12) - 1;
-    final g = total().gross;
-    if (g <= 0) return 0;
-    final r = rendaMensal() / g;
-    return g * ((1 + r) / (1 + infl) - 1);
+  double rendaReal() => gastoSemPerder(total().gross);
+
+  // --- o plano: tudo em dinheiro de hoje ---
+
+  /// Quanto um total renderia por mês, com os títulos e as taxas de hoje.
+  double rendaDe(double total) => total * avgNetMonthlyRate();
+
+  /// Quanto dá para gastar por mês sem esse total perder valor.
+  double gastoSemPerder(double total) => total * ((1 + avgNetMonthlyRate()) / (1 + _inflacaoMes) - 1);
+
+  /// O total que rende [renda] por mês. null: as taxas não rendem nada.
+  double? totalPara(double renda) {
+    final r = avgNetMonthlyRate();
+    return r <= 0 ? null : renda / r;
+  }
+
+  /// O total que o plano pede e quanto do caminho já foi: pelo total guardado ou pela renda.
+  ({double? total, double feito}) plano() {
+    final p = d.pessoa;
+    if (p.totalAlvoCents case final t?) return (total: t / 100, feito: total().gross / (t / 100));
+    return (total: totalPara(p.rendaAlvo), feito: p.rendaAlvo <= 0 ? 0 : rendaMensal() / p.rendaAlvo);
+  }
+
+  /// Um ano ou mais depois de dito, o plano vale menos: quanto os preços subiram e os valores que compram o mesmo de antes.
+  /// null: ainda não é hora, os preços não subiram ou a pessoa não tem um plano.
+  CorrecaoDoPlano? correcaoDoPlano() {
+    final p = d.pessoa, desde = p.planoDesde;
+    if (desde == null || p.objetivo == 'metas') return null;
+    var mes = desde, f = 1.0, n = 0;
+    while (mes.compareTo(hoje.substring(0, 7)) < 0) {
+      final x = d.ipca[mes];
+      if (x == null) break; // ainda não publicada
+      f *= 1 + x / 100;
+      mes = addMonths(mes, 1);
+      n++;
+    }
+    if (n < 12) return null;
+    int? corrige(int? cents, int maximo) {
+      if (cents == null || cents == 0) return null;
+      final v = cents / 100 * f;
+      final passo = v >= 100000 ? 1000 : (v >= 1000 ? 10 : 1);
+      return math.min(maximo, (v / passo).round() * passo * 100);
+    }
+
+    final total = corrige(p.totalAlvoCents, 10000000000);
+    final renda = p.porTotal ? null : corrige(p.rendaAlvoCents, 100000000);
+    final outras = p.porTotal ? null : corrige(p.outrasRendasCents, 100000000);
+    if ((total ?? renda!) <= (p.totalAlvoCents ?? p.rendaAlvoCents)) return null;
+    return (alta: f - 1, desde: desde, ate: mes, total: total, renda: renda, outras: outras);
+  }
+
+  /// Mês (AAAA-MM) em que o guardado compra o que [alvo] compra hoje, guardando [monthly] por mês. null: mais de 50 anos.
+  String? mesQueChega(double alvo, double monthly) {
+    final r = avgNetMonthlyRate(), i = _inflacaoMes;
+    var v = total().gross, need = alvo;
+    final start = hoje.substring(0, 7);
+    if (v >= need) return start;
+    for (var k = 1; k <= 600; k++) {
+      v = v * (1 + r) + monthly;
+      need *= 1 + i;
+      if (v >= need) return addMonths(start, k);
+    }
+    return null;
+  }
+
+  /// Quanto guardar por mês para chegar a [alvo] (em dinheiro de hoje) no mês [ym], arredondado para cima. 0: chega só rendendo.
+  double porMesAte(double alvo, String ym) {
+    final n = math.max(1, monthsBetween(hoje.substring(0, 7), ym));
+    final r = avgNetMonthlyRate(), cresce = math.pow(1 + r, n);
+    final falta = alvo * math.pow(1 + _inflacaoMes, n) - total().gross * cresce;
+    if (falta <= 0) return 0;
+    final v = r.abs() < 1e-9 ? falta / n : falta * r / (cresce - 1);
+    return (v / 10).ceil() * 10.0;
+  }
+
+  /// Quanto a pessoa costuma guardar por mês; sem histórico, R$ 1.000 como exemplo.
+  double ritmo() => temMedia ? (avgContribution() / 100).round() * 100.0 : 1000.0;
+  bool get temMedia => avgContribution() >= 100;
+
+  /// O plano tem data e a pessoa guarda menos do que ele pede: quanto guarda, quanto falta por mês e quando chega assim.
+  /// null: está no ritmo, não há data, ou ainda não é hora de falar disso.
+  ({double media, double falta, String prazo, String? chega})? ritmoAtrasado() {
+    final p = d.pessoa, mes = hoje.substring(0, 7), prazo = p.planoPrazo;
+    if (p.objetivo == 'metas' || prazo == null || prazo.compareTo(mes) <= 0) return null;
+    if ((p.ritmoQuietoAte ?? '').compareTo(mes) > 0 || correcaoDoPlano() != null) return null; // um aviso do plano por vez
+    final (:total, :feito) = plano();
+    if (total == null || feito >= 1) return null;
+    // quem guarda de uma vez só, no 13º por exemplo, não está atrasado: vale a melhor das duas médias
+    final ultimos = monthlyContributions(n: 13).sublist(0, 12);
+    double media(int n) => ultimos.sublist(12 - n).fold(0.0, (a, b) => a + b) / n;
+    final guarda = math.max(0.0, math.max(media(3), media(12)));
+    final precisa = porMesAte(total, prazo), falta = precisa - guarda;
+    if (falta < math.max(50, precisa * 0.1)) return null;
+    return (media: guarda, falta: (falta / 10).ceil() * 10.0, prazo: prazo, chega: mesQueChega(total, guarda));
   }
 
   /// Aplicado menos resgatado em cada um dos últimos [n] meses (o atual por último).
@@ -146,19 +240,10 @@ class Carteira {
 
   bool contributedThisMonth() => d.movs.any((m) => m.tipo == 'aplicacao' && m.data.startsWith(hoje.substring(0, 7)));
 
-  /// Mês (AAAA-MM) em que a renda mensal chega à desejada guardando [monthly] por mês. null: mais de 50 anos.
+  /// Mês (AAAA-MM) em que a renda mensal chega à desejada (em dinheiro de hoje) guardando [monthly] por mês. null: mais de 50 anos.
   String? monthReaching(double target, double monthly) {
-    final r = avgNetMonthlyRate();
-    if (r <= 0) return null;
-    final need = target / r;
-    var v = total().gross;
-    final start = hoje.substring(0, 7);
-    if (v >= need) return start;
-    for (var k = 1; k <= 600; k++) {
-      v = v * (1 + r) + monthly;
-      if (v >= need) return addMonths(start, k);
-    }
-    return null;
+    final t = totalPara(target);
+    return t == null ? null : mesQueChega(t, monthly);
   }
 
   /// Rendimento bruto de cada um dos últimos [n] meses (o atual até hoje).

@@ -19,7 +19,7 @@ class MetasPage extends StatelessWidget {
     final d = s.data!, c = s.carteira!;
     return Discreet(builder: (context) {
       final renda = c.rendaMensal();
-      final alvo = d.pessoa.rendaAlvo;
+      final feito = s.carteira!.plano().feito;
       final infos = [for (final m in d.metas) c.metaInfo(m)];
       final quase = infos.where((m) => m.progress >= 0.7 && m.progress < 1).toList();
       return RefreshIndicator(
@@ -47,16 +47,18 @@ class MetasPage extends StatelessWidget {
               decoration: BoxDecoration(color: P.marinho, borderRadius: BorderRadius.circular(20)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  const Expanded(child: Text('Meta de renda', style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white))),
-                  Text('${alvo <= 0 ? 0 : (renda / alvo * 100).floor()}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: P.douradoClaro)),
+                  Expanded(child: Text(d.pessoa.porTotal ? 'Quanto quero juntar' : 'Meta de renda', style: const TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white))),
+                  Text('${(feito * 100).floor()}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: P.douradoClaro)),
                 ]),
                 const SizedBox(height: 12),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(7),
-                  child: LinearProgressIndicator(value: alvo <= 0 ? 0 : (renda / alvo).clamp(0, 1), minHeight: 14, color: P.dourado, backgroundColor: P.linhaMarinho),
+                  child: LinearProgressIndicator(value: feito.clamp(0, 1).toDouble(), minHeight: 14, color: P.dourado, backgroundColor: P.linhaMarinho),
                 ),
                 const SizedBox(height: 12),
-                Text('Seu dinheiro rende ${money0(renda)} dos ${money0(alvo, always: true)} por mês que você quer', style: const TextStyle(fontSize: 17, color: P.azulClaro)),
+                Text(d.pessoa.porTotal
+                    ? 'Você já tem ${money0(s.carteira!.total().gross)} dos ${money0(d.pessoa.totalAlvoCents! / 100, always: true)} que quer juntar'
+                    : 'Seu dinheiro rende ${money0(renda)} dos ${money0(d.pessoa.rendaAlvo, always: true)} por mês que você quer', style: const TextStyle(fontSize: 17, color: P.azulClaro)),
               ]),
             ),
           ],

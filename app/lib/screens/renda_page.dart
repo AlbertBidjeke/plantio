@@ -12,35 +12,12 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'imposto.dart';
+import 'plano.dart';
 import 'titulo_page.dart';
 
 class RendaPage extends StatelessWidget {
   final AppState s;
   const RendaPage(this.s, {super.key});
-
-  /// Quem só queria juntar para planos passa a ter também uma meta de renda.
-  Future<void> _editAlvo(BuildContext context) async {
-    final texto = await showDialog<String>(
-      context: context,
-      builder: (_) => ComTexto((s.data!.pessoa.rendaAlvoCents ~/ 100).toString(), builder: (ctx, ctrl) => AlertDialog(
-        title: const Text('Sua meta de renda'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Quanto você quer que o seu dinheiro renda por mês?', style: TextStyle(fontSize: 17)),
-          const SizedBox(height: 16),
-          MoneyField(controller: ctrl, label: 'Por mês'),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
-          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Salvar')),
-        ],
-      )),
-    );
-    if (texto == null || !context.mounted) return;
-    final cents = parseCents(texto);
-    if (cents == null || cents < 10000) return showMsg(context, 'Digite um valor de pelo menos R\$ 100.');
-    final err = await s.run(() => s.store.updateMe(targetCents: cents, objetivo: s.data!.pessoa.objetivo == 'metas' ? 'ambos' : null));
-    if (err != null && context.mounted) showMsg(context, err);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -51,12 +28,6 @@ class RendaPage extends StatelessWidget {
       final naConta = c.rendaNaConta(), proximos = c.proximosJuros();
       final total = c.total().gross;
       final em10 = total / math.pow(1 + ipca12m(d.ipca), 10); // o que o total de hoje vai comprar daqui a 10 anos
-      final alvo = d.pessoa.rendaAlvo;
-      final media = c.avgContribution();
-      final base = media >= 100 ? (media / 100).round() * 100.0 : 1000.0;
-      final mais = (base * 1.5 / 100).round() * 100.0;
-      final mes1 = c.monthReaching(alvo, base);
-      final mes2 = c.monthReaching(alvo, mais);
       final semMeta = d.pessoa.objetivo == 'metas'; // só quer juntar para planos: nunca escolheu uma renda
       final titulo = Theme.of(context).textTheme.titleLarge;
       return RefreshIndicator(
@@ -122,35 +93,17 @@ class RendaPage extends StatelessWidget {
               ]),
             ),
           ],
+          CorrigirPlano(s),
           const SizedBox(height: 16),
           Box(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (semMeta) ...[
-                Text('Quer uma renda todo mês?', style: titulo),
+                Text('Quer planejar a aposentadoria?', style: titulo),
                 const SizedBox(height: 8),
-                const Text('Escolha quanto gostaria que o dinheiro rendesse por mês, e o app mostra quando você chega lá.', style: _texto),
-                LinkText('Escolher um valor', onTap: () => _editAlvo(context)),
-              ] else ...[
-                Text('Minha meta: ${money0(alvo, always: true)} por mês', style: titulo),
-                const SizedBox(height: 12),
-                Bar(alvo <= 0 ? 0 : renda / alvo, height: 14),
-                const SizedBox(height: 12),
-                if (renda >= alvo)
-                  const Text('Você chegou: seu dinheiro já rende isso por mês.', style: _texto)
-                else ...[
-                  Text('Seu dinheiro já rende ${(renda / alvo * 100).floor()}% disso. Faltam ${money0(alvo - renda)} por mês.', style: _texto),
-                  const SizedBox(height: 16),
-                  const Text('Quando eu chego lá?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.tinta)),
-                  const SizedBox(height: 4),
-                  KV('Guardando ${money0(base, always: true)} por mês${media >= 100 ? ' (sua média)' : ''}', _quando(mes1), bold: true),
-                  KV('Guardando ${money0(mais, always: true)} por mês', _quando(mes2), bold: true),
-                  if (mes1 != null && mes2 != null && _antes(mes1, mes2).isNotEmpty)
-                    Text('Com ${money0(mais - base, always: true)} a mais por mês, você chega ${_antes(mes1, mes2)} antes.', style: _texto),
-                  const SizedBox(height: 8),
-                  const Text('Conta com as taxas de hoje, deixando tudo rendendo.', style: _miudo),
-                ],
-                LinkText('Mudar minha meta', onTap: () => _editAlvo(context)),
-              ],
+                const Text('Diga quanto quer juntar ou quanto quer por mês, e o app mostra quando você chega lá.', style: _texto),
+                LinkText('Fazer meu plano', onTap: () => openPlano(context, s)),
+              ] else
+                ..._plano(context, titulo),
             ]),
           ),
           if (d.titulos.isNotEmpty) ...[
@@ -185,6 +138,49 @@ class RendaPage extends StatelessWidget {
         ]),
       );
     });
+  }
+
+  /// O plano: quanto do caminho já foi e quando chega (ou quanto guardar, se há uma data).
+  List<Widget> _plano(BuildContext context, TextStyle? titulo) {
+    final d = s.data!, c = s.carteira!, p = d.pessoa;
+    final (:total, :feito) = c.plano();
+    final base = c.ritmo(), mais = (base * 1.5 / 100).round() * 100.0;
+    final mes = d.hoje.substring(0, 7);
+    final prazo = (p.planoPrazo ?? '').compareTo(mes) > 0 ? p.planoPrazo : null;
+    String? chega(double v) => total == null ? null : c.mesQueChega(total, v);
+    final mes1 = chega(base), mes2 = chega(mais);
+    final precisa = prazo == null || total == null ? null : c.porMesAte(total, prazo);
+    return [
+      Text(p.porTotal ? 'Meu plano: juntar ${money0(total!, always: true)}' : 'Meu plano: ${money0(p.rendaAlvo, always: true)} por mês', style: titulo),
+      const SizedBox(height: 12),
+      Bar(feito, height: 14),
+      const SizedBox(height: 12),
+      Text(fraseDoPlano(c), style: _texto),
+      if (p.outrasRendasCents > 0) ...[
+        const SizedBox(height: 6),
+        Text('Com o INSS e outras rendas, são ${money0((p.rendaAlvoCents + p.outrasRendasCents) / 100, always: true)} por mês.', style: _texto),
+      ],
+      if (p.porTotal) ...[
+        const SizedBox(height: 6),
+        Text('Esse total rende uns ${estimado(c.rendaDe(total!))} por mês.', style: _texto),
+      ],
+      if (feito < 1) ...[
+        const SizedBox(height: 16),
+        const Text('Quando eu chego lá?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.tinta)),
+        const SizedBox(height: 4),
+        if (precisa != null) KV(precisa == 0 ? 'Só deixando rendendo' : 'Guardando ${money0(precisa)} por mês', monthLong(prazo!), bold: true),
+        if (precisa != 0) KV('Guardando ${money0(base, always: true)} por mês${c.temMedia ? ' (sua média)' : ''}', _quando(mes1), bold: true),
+        if (precisa == null) ...[
+          KV('Guardando ${money0(mais, always: true)} por mês', _quando(mes2), bold: true),
+          if (mes1 != null && mes2 != null && _antes(mes1, mes2).isNotEmpty)
+            Text('Com ${money0(mais - base, always: true)} a mais por mês, você chega ${_antes(mes1, mes2)} antes.', style: _texto),
+        ],
+        if (p.planoPrazo != null && prazo == null) const Text('A data que você escolheu já passou. Escolha outra em "Mudar meu plano".', style: _texto),
+        const SizedBox(height: 8),
+        const Text(avisoDaConta, style: _miudo),
+      ],
+      LinkText('Mudar meu plano', onTap: () => openPlano(context, s)),
+    ];
   }
 
   static const _texto = TextStyle(fontSize: 17, color: P.texto);

@@ -60,7 +60,7 @@ void main() {
       expect(find.textContaining('não cai na sua conta'), findsOneWidget);
       expect(find.text('Gastar até ${money0(c.rendaReal())} por mês'), findsOneWidget);
       expect(find.text('Próximos juros na conta'), findsNothing);
-      expect(find.textContaining('Minha meta:'), findsOneWidget);
+      expect(find.textContaining('Meu plano:'), findsOneWidget);
       expect(find.text('Quando eu chego lá?'), findsOneWidget);
       expect(find.text('Dezembro de 2026, até hoje'), findsOneWidget);
       await t.tap(find.byKey(const ValueKey('2026-06')));
@@ -77,11 +77,13 @@ void main() {
     await monta(t, MetasPage(s));
     expect(find.text('Meta de renda'), findsNothing);
     await monta(t, RendaPage(s));
-    expect(find.textContaining('Minha meta:'), findsNothing);
-    await t.tap(find.text('Escolher um valor'));
+    expect(find.textContaining('Meu plano:'), findsNothing);
+    await t.tap(find.text('Fazer meu plano'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sei quanto quero por mês'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), '3.000');
-    await t.tap(find.text('Salvar'));
+    await t.tap(find.text('Salvar meu plano'));
     await t.pumpAndSettle();
     expect((s.data!.pessoa.objetivo, s.data!.pessoa.rendaAlvoCents), ('ambos', 300000));
     await monta(t, MetasPage(s));

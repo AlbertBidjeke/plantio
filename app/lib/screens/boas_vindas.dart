@@ -8,6 +8,7 @@ import '../store.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'copia.dart';
+import 'plano.dart';
 
 /// Logo, nome e frase do Plantio (entrada e bloqueio).
 class _Brand extends StatelessWidget {
@@ -41,7 +42,7 @@ class WelcomeScreen extends StatefulWidget {
 
 class _WelcomeScreenState extends State<WelcomeScreen> {
   final _nome = TextEditingController();
-  final _renda = TextEditingController(text: '5.000');
+  final _plano = PlanoDraft();
   final _metaNome = TextEditingController();
   final _metaValor = TextEditingController();
   int? _metaAnos = 2;
@@ -60,9 +61,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
 
   @override
   void dispose() {
-    for (final c in [_nome, _renda, _metaNome, _metaValor]) {
+    for (final c in [_nome, _metaNome, _metaValor]) {
       c.dispose();
     }
+    _plano.dispose();
     super.dispose();
   }
 
@@ -77,7 +79,7 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
   /// Confere a etapa; devolve o problema, ou null.
   String? _confere() => switch (_etapa) {
         'nome' => _nome.text.trim().isEmpty ? 'Escreva seu nome.' : null,
-        'renda' => (parseCents(_renda.text) ?? 0) < 10000 ? 'Diga quanto quer receber por mês (a partir de R\$ 100).' : null,
+        'renda' => _plano.confere(),
         _ => null,
       };
 
@@ -131,7 +133,9 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     });
     final err = await widget.s.create(
       _nome.text.trim(),
-      targetCents: _objetivo == 'metas' ? 500000 : parseCents(_renda.text)!,
+      targetCents: _objetivo == 'metas' || _plano.porTotal ? 500000 : _plano.rendaCents! - _plano.outrasCents,
+      totalCents: _objetivo == 'metas' ? null : _plano.totalCents,
+      outrasCents: _objetivo == 'metas' ? 0 : _plano.outrasCents,
       objetivo: _objetivo,
       metas: _objetivo == 'renda' ? const [] : _metas,
     );
@@ -250,16 +254,11 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
             ],
           ],
         'renda' => [
-            Text('Quanto você quer receber por mês?', style: titulo),
+            Text('O que você já sabe?', style: titulo),
             const SizedBox(height: 8),
-            const Text('O app mostra quanto do caminho seu dinheiro já percorreu. Dá para mudar depois.', style: TextStyle(fontSize: 17, color: P.texto)),
+            const Text('Escolha uma opção: o app calcula o resto. Dá para mudar depois.', style: TextStyle(fontSize: 17, color: P.texto)),
             const SizedBox(height: 16),
-            MoneyField(controller: _renda, label: 'Renda por mês', big: true, onChanged: (_) => setState(() => _error = null)),
-            const SizedBox(height: 12),
-            Wrap(spacing: 8, runSpacing: 8, children: [
-              for (final v in const ['2.000', '3.000', '5.000', '8.000', '10.000'])
-                ActionChip(label: Text('R\$ $v', style: const TextStyle(fontSize: 17)), onPressed: () => setState(() => _renda.text = v)),
-            ]),
+            PlanoCampos(_plano, onChanged: () => setState(() => _error = null)),
           ],
         _ => [
             Text('Tem algum plano para juntar dinheiro?', style: titulo),

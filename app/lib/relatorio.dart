@@ -57,7 +57,7 @@ Relatorio montaRelatorio(Carteira c, Consultor k, {bool tela = false}) {
     for (final t in c.needBalance()) ['${t.nome}: valor estimado, falta informar o saldo do extrato.'],
   ];
 
-  final renda = c.rendaMensal(), alvo = d.pessoa.rendaAlvo;
+  final renda = c.rendaMensal(), p = d.pessoa;
   final seisMeses = c.monthlyContributions(n: 7).sublist(0, 6);
   final resumo = [
     if (k.valores) ...[
@@ -65,10 +65,11 @@ Relatorio montaRelatorio(Carteira c, Consultor k, {bool tela = false}) {
       ['Se sacar hoje (líquido de IR e IOF)', rs(total.net)],
       ['Rendimento em ${hoje.substring(0, 4)} (bruto)', rs(c.earningsOfYear(int.parse(hoje.substring(0, 4))))],
       ['Renda mensal estimada (líquida)', rs(renda)],
-      if (d.pessoa.objetivo != 'metas') ['Renda mensal desejada', rs(alvo)],
+      if (p.objetivo != 'metas') p.porTotal ? ['Total que quer juntar (em valores de hoje)', rs(p.totalAlvoCents! / 100)] : ['Renda mensal desejada', rs(p.rendaAlvo)],
+      if (p.objetivo != 'metas' && p.planoPrazo != null) ['Prazo do plano', monthLong(p.planoPrazo!)],
       ['Média guardada por mês (6 meses)', rs(c.avgContribution())],
     ] else ...[
-      if (d.pessoa.objetivo != 'metas' && alvo > 0) ['Quanto da renda desejada já é paga', pct(renda / alvo, decimals: 0)],
+      if (p.objetivo != 'metas') [p.porTotal ? 'Quanto do total desejado já foi juntado' : 'Quanto da renda desejada já é paga', pct(c.plano().feito, decimals: 0)],
       ['Meses com dinheiro novo (últimos 6)', '${seisMeses.where((v) => v > 0).length} de 6'],
     ],
     ['Rendimento médio por mês (líquido)', pct(c.avgNetMonthlyRate())],

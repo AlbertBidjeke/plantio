@@ -26,6 +26,7 @@ class Store {
   static const dayCopy = 'plantio.copia-do-dia.json'; // o arquivo como estava no começo do dia
   static const broken = 'plantio.estragado.json'; // guardado antes de começar do zero, nunca apagado sozinho
   static const schema = 1;
+  static const maxTotal = 10000000000; // R$ 100 milhões
   static const maxTitulos = 300, maxMovs = 5000, maxMetas = 50, maxAniversarios = 100;
 
   final Storage storage;
@@ -63,7 +64,7 @@ class Store {
   }
 
   /// Primeira vez neste celular: o nome, o objetivo, a renda que quer e as primeiras metas, gravados de uma vez.
-  Future<void> create(String name, {int targetCents = 500000, String? objetivo, List<NovaMeta> metas = const []}) async {
+  Future<void> create(String name, {int targetCents = 500000, int? totalCents, int outrasCents = 0, String? objetivo, List<NovaMeta> metas = const []}) async {
     final pessoa = {
       'id': 1,
       'nome': _texto(name, 1, 40, 'nome'),
@@ -71,6 +72,9 @@ class Store {
       'dia_lembrete': 5,
       'lembrete_ativo': true,
       'objetivo': _objetivo(objetivo),
+      'plano_desde': today().substring(0, 7),
+      if (totalCents != null) 'total_alvo_centavos': _inteiro(totalCents, Pessoa.minTotal, maxTotal, 'total'),
+      if (totalCents == null && outrasCents > 0) 'outras_rendas_centavos': _inteiro(outrasCents, 0, 100000000, 'outras rendas'),
     };
     if (metas.length > maxMetas) throw const StoreError('Limite de metas atingido');
     var proximo = 1;
@@ -134,6 +138,47 @@ class Store {
         if (targetCents != null) p['renda_alvo_centavos'] = _inteiro(targetCents, 10000, 100000000, 'renda');
         if (reminderDay != null) p['dia_lembrete'] = _inteiro(reminderDay, 1, 28, 'dia');
         if (reminderOn != null) p['lembrete_ativo'] = reminderOn;
+      });
+
+  /// O plano: o total que quer juntar ou a renda por mês que quer ter (as [outrasCents] saem dela).
+  /// Quem só queria juntar para planos passa a ter também este.
+  Future<void> setPlano({int? totalCents, int? rendaCents, int outrasCents = 0, String? prazo}) => _change((db) {
+        if ((totalCents == null) == (rendaCents == null)) throw const StoreError('Escolha o total ou a renda por mês.');
+        final p = db['pessoa'] as Map<String, dynamic>;
+        final fim = _prazo(prazo);
+        if (fim != null && fim.compareTo(today().substring(0, 7)) <= 0) throw const StoreError('Essa data já passou. Escolha outra.');
+        final antes = (p['total_alvo_centavos'], p['renda_alvo_centavos'], p['outras_rendas_centavos'], p['objetivo'] == 'metas');
+        p
+          ..remove('total_alvo_centavos')
+          ..remove('outras_rendas_centavos')
+          ..remove('plano_prazo')
+          ..remove('ritmo_quieto_ate');
+        if (totalCents != null) {
+          p['total_alvo_centavos'] = _inteiro(totalCents, Pessoa.minTotal, maxTotal, 'total');
+        } else {
+          final outras = _inteiro(outrasCents, 0, 100000000, 'outras rendas');
+          p['renda_alvo_centavos'] = _inteiro(rendaCents! - outras, 10000, 100000000, 'renda');
+          if (outras > 0) p['outras_rendas_centavos'] = outras;
+        }
+        if (fim != null) {
+          p['plano_prazo'] = fim;
+          p['ritmo_quieto_ate'] = addMonths(today().substring(0, 7), 4); // três meses inteiros para pegar o ritmo novo
+        }
+        // só mudou a data: o valor continua sendo de quando foi dito
+        if (antes != (p['total_alvo_centavos'], p['renda_alvo_centavos'], p['outras_rendas_centavos'], false)) p['plano_desde'] = today().substring(0, 7);
+        if (p['objetivo'] == 'metas') p['objetivo'] = 'ambos';
+      });
+
+  /// "Agora não" no aviso de ritmo: volta a olhar daqui a três meses.
+  Future<void> adiaRitmo() => _change((db) => (db['pessoa'] as Map<String, dynamic>)['ritmo_quieto_ate'] = addMonths(today().substring(0, 7), 3));
+
+  /// Uma vez por ano: o plano com os valores corrigidos pela inflação ou, sem eles, como está. [desde]: até onde a inflação já foi vista.
+  Future<void> corrigePlano({int? totalCents, int? rendaCents, int? outrasCents, required String desde}) => _change((db) {
+        final p = db['pessoa'] as Map<String, dynamic>;
+        if (totalCents != null) p['total_alvo_centavos'] = _inteiro(totalCents, Pessoa.minTotal, maxTotal, 'total');
+        if (rendaCents != null) p['renda_alvo_centavos'] = _inteiro(rendaCents, 10000, 100000000, 'renda');
+        if (outrasCents != null) p['outras_rendas_centavos'] = _inteiro(outrasCents, 1, 100000000, 'outras rendas');
+        p['plano_desde'] = _prazo(desde);
       });
 
   Future<void> markCopied() => _change((db) => db['ultima_copia'] = today());
@@ -565,6 +610,18 @@ class Store {
       'dia_lembrete': _inteiro(p['dia_lembrete'], 1, 28, 'dia'),
       'lembrete_ativo': p['lembrete_ativo'] == true,
       'objetivo': objetivos.contains(p['objetivo']) ? p['objetivo'] : null,
+      // o plano estragado sai sozinho: volta a valer a renda por mês
+      if (p['total_alvo_centavos'] case final int t when t >= Pessoa.minTotal && t <= maxTotal) 'total_alvo_centavos': t
+      else if (p['outras_rendas_centavos'] case final int o when o > 0 && o <= 100000000) 'outras_rendas_centavos': o,
+      if (p['plano_prazo'] case final String m when RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(m)) 'plano_prazo': m,
+      if (p['ritmo_quieto_ate'] case final String m
+          when RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(m) && m.compareTo(addMonths(today().substring(0, 7), 4)) <= 0)
+        'ritmo_quieto_ate': m,
+      // de antes desta versão, ou com o relógio errado: o ano começa a contar agora
+      'plano_desde': switch (p['plano_desde']) {
+        final String m when RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(m) && m.compareTo(today().substring(0, 7)) <= 0 => m,
+        _ => today().substring(0, 7),
+      },
     };
     final metas = [
       for (final m in lista('metas', maxMetas))

@@ -14,6 +14,7 @@ import 'bancos.dart';
 import 'conferir.dart';
 import 'consultor.dart';
 import 'copia.dart';
+import 'plano.dart';
 import 'resgate.dart';
 import 'titulo_page.dart';
 
@@ -35,7 +36,7 @@ class InicioPage extends StatelessWidget {
       builder: (context) {
         final total = c.total();
         final renda = c.rendaMensal();
-        final alvo = d.pessoa.rendaAlvo;
+        final plano = c.plano(), porTotal = d.pessoa.porTotal;
         final mesAtual = c.monthlyEarnings(n: 1).first.earned;
         final vencendo = c.vencendo();
         final metas = [for (final m in d.metas) c.metaInfo(m)];
@@ -60,23 +61,21 @@ class InicioPage extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 12,
                   children: [
-                    Text('Sua meta de renda', style: Theme.of(context).textTheme.titleLarge),
+                    Text(porTotal ? 'Quanto quer juntar' : 'Sua meta de renda', style: Theme.of(context).textTheme.titleLarge),
                     Text(
-                      '${money0(alvo, always: true)}/mês',
+                      porTotal ? money0(plano.total!, always: true) : '${money0(d.pessoa.rendaAlvo, always: true)}/mês',
                       style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                Bar(alvo <= 0 ? 0 : renda / alvo, height: 14),
+                Bar(plano.feito, height: 14),
                 const SizedBox(height: 12),
                 Text(
-                  renda >= alvo
-                      ? 'Você chegou: seu dinheiro já rende isso por mês.'
-                      : 'Seu dinheiro já rende ${(renda / alvo * 100).floor()}% disso. Faltam ${money0(alvo - renda)} por mês.',
+                  fraseDoPlano(c),
                   style: const TextStyle(fontSize: 17, color: P.texto),
                 ),
-                LinkText(renda >= alvo ? 'Ver minha renda' : 'Ver quando eu chego lá'),
+                LinkText(plano.feito >= 1 ? 'Ver minha renda' : 'Ver quando eu chego lá'),
               ],
             ),
           ),
@@ -233,6 +232,8 @@ class InicioPage extends StatelessWidget {
               MeusBancos(s),
               if (focoMetas) ...metasCard() else ...rendaCard(),
               // --- avisos ---
+              CorrigirPlano(s),
+              RitmoDoPlano(s),
               for (final a in d.aniversarios)
                 if (daysBetween(d.hoje, a.proximo(d.hoje)) <= 7) ...[
                   const SizedBox(height: 16),
