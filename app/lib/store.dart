@@ -167,6 +167,7 @@ class Store {
         atual
           ..remove('emissao_antiga')
           ..remove('saque')
+          ..remove('juros')
           ..addAll(t);
       });
 
@@ -496,6 +497,7 @@ class Store {
       'meta_id': metaId,
       if (produto == 'lci_lca' && b['emissao_antiga'] == true) 'emissao_antiga': true,
       if (podePrenderDe(produto)) 'saque': ?_saque(b['saque']),
+      if (venc != null && jurosDe(produto).contains(b['juros'])) 'juros': b['juros'],
     };
   }
 

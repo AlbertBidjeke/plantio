@@ -49,7 +49,7 @@ class Carteira {
   final AppData d;
   late final Curves curves = Curves(d.selic, d.ipca);
   late final Map<int, TituloCalc> calcs = {
-    for (final t in d.titulos) t.id: TituloCalc(t, [for (final m in d.movs) if (m.tituloId == t.id) m], curves.of(t.indexador, t.taxa)),
+    for (final t in d.titulos) t.id: TituloCalc(t, [for (final m in d.movs) if (m.tituloId == t.id) m], curves.of(t.indexador, t.taxa), ipca: t.juros != null && t.indexador == 'ipca' ? curves.of('ipca', 0) : null),
   };
 
   Carteira(this.d);
@@ -77,6 +77,35 @@ class Carteira {
 
   /// Quanto o dinheiro rende por mês, já sem o imposto de longo prazo.
   double rendaMensal() => d.titulos.fold(0.0, (a, t) => a + snapOf(t).gross * netMonthlyRate(t));
+
+  /// O que o título rende em um mês, sem contar a inflação (que não é paga com os juros).
+  double _realMensal(Titulo t) => t.indexador == 'ipca' ? curves.monthlyRate('pre', t.taxa) : curves.monthlyRate(t.indexador, t.taxa);
+
+  /// De tudo o que o título rende por mês, a parte que cai na conta (juros mensais ou semestrais, na média do mês).
+  double caiNaConta(Titulo t) {
+    if (t.juros == null || vencido(t)) return 0;
+    return calcs[t.id]!.jurosPorMes(hoje, _realMensal(t)).clamp(0.0, math.max(0.0, snapOf(t).gross * netMonthlyRate(t))).toDouble();
+  }
+
+  double rendaNaConta() => d.titulos.fold(0.0, (a, t) => a + caiNaConta(t));
+
+  /// O próximo pagamento de juros de um título: quando e quanto, já sem imposto. null: não paga, ou não paga mais.
+  (String, double)? proximoJuros(Titulo t) => t.juros == null ? null : calcs[t.id]!.proximoJuros(hoje, _realMensal(t));
+
+  /// Os juros de hoje e os dos próximos dois anos, para o celular avisar no dia mesmo que o app não seja aberto.
+  List<(Titulo, String, double)> jurosParaAvisar() => [
+        for (final t in d.titulos)
+          if (t.juros != null) ...[
+            if (calcs[t.id]!.jurosAte(hoje).where((j) => j.data == hoje).fold(0.0, (a, j) => a + j.liquido) case final v when v > 0.005) (t, hoje, v),
+            for (final (data, v) in calcs[t.id]!.futurosJuros(hoje, _realMensal(t), n: t.juros == 'mensal' ? 24 : 4)) (t, data, v),
+          ],
+      ];
+
+  /// Os próximos juros de todos os títulos, do mais próximo ao mais distante.
+  List<(Titulo, String, double)> proximosJuros() => [
+        for (final t in d.titulos)
+          if (proximoJuros(t) case (final data, final valor)?) (t, data, valor),
+      ]..sort((a, b) => a.$2.compareTo(b.$2));
 
   /// Renda média por real guardado (para projetar). Sem nada guardado: 100% do CDI, com IR.
   double avgNetMonthlyRate() {

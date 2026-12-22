@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'backup.dart';
 import 'carteira.dart';
 import 'dates.dart';
+import 'format.dart';
 import 'model.dart';
 import 'native.dart';
 import 'rates.dart';
@@ -149,6 +150,7 @@ class AppState extends ChangeNotifier {
     await Native.setReminder(on: false, day: 5);
     await Native.setMaturities(const []);
     await Native.setBirthdays(const []);
+    await Native.setInterest(const []);
     try {
       await Native.limpaCompartilhados();
     } catch (_) {/* o Android limpa o cache sozinho */}
@@ -175,7 +177,16 @@ class AppState extends ChangeNotifier {
         if (t.vencimento != null && t.vencimento!.compareTo(d.hoje) >= 0 && c.snapOf(t).gross > 0.005)
           {'id': t.id, 'data': t.vencimento, 'nome': t.nome},
     ]).ignore();
+    avisaJuros();
   }
+
+  /// Os avisos de juros, refeitos também quando a pessoa esconde ou mostra os valores.
+  void avisaJuros() => Native.setInterest(avisosDeJuros()).ignore();
+
+  List<Map<String, Object?>> avisosDeJuros() => [
+        for (final (t, data, valor) in carteira?.jurosParaAvisar() ?? const <(Titulo, String, double)>[])
+          {'id': t.id, 'data': data, 'nome': t.nome, 'valor': discreet.value ? null : money0(valor)},
+      ];
 }
 
 Future<Uint8List> _encrypt(List<Object> a) => Backup.encrypt(a[0] as String, a[1] as String);

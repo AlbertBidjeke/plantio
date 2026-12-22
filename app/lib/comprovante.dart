@@ -8,6 +8,7 @@ class Comprovante {
   final int? cents;
   final String? data, produto, indexador, vencimento, banco;
   final String? saque; // quando dá para resgatar (ver Titulo.saque)
+  final String? juros; // paga juros durante o prazo (ver Titulo.juros)
   final double? taxa;
   /// O ano no nome do Tesouro ("Tesouro IPCA+ 2035"), quando a data do vencimento não aparece.
   final String? ano;
@@ -17,7 +18,7 @@ class Comprovante {
   final String texto;
   /// Os campos achados por uma correção anterior (ver aprendizado.dart).
   final Set<String> aprendidos;
-  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.saque, this.ano, this.resgate = false, this.texto = '', this.aprendidos = const {}});
+  const Comprovante({this.cents, this.data, this.produto, this.indexador, this.taxa, this.vencimento, this.banco, this.saque, this.juros, this.ano, this.resgate = false, this.texto = '', this.aprendidos = const {}});
 
   Comprovante com({int? cents, String? data, String? indexador, double? taxa, String? vencimento, String? banco, required Set<String> aprendidos}) => Comprovante(
         cents: cents ?? this.cents,
@@ -28,6 +29,7 @@ class Comprovante {
         vencimento: vencimento ?? this.vencimento,
         banco: banco ?? this.banco,
         saque: saque,
+        juros: juros,
         ano: ano,
         resgate: resgate,
         texto: texto,
@@ -222,6 +224,15 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
     if (!diaria && !noFim && carencias.length == 1) saque = carencias.first;
   }
 
+  // --- juros durante o prazo: só quando o papel diz com todas as letras ---
+  String? juros;
+  if (produto != null) {
+    final semestral = RegExp(r'\b(?:juros|cupom|cupons)\s*:?\s*(?:semestra(?:l|is)|a cada (?:6|seis) meses)').hasMatch(tudo);
+    final mensal = RegExp(r'\b(?:juros|cupom|cupons)\s*:?\s*mensa(?:l|is)\b').hasMatch(tudo);
+    final x = semestral == mensal ? null : (semestral ? 'semestral' : 'mensal');
+    if (jurosDe(produto).contains(x)) juros = x;
+  }
+
   final aplicou = RegExp(r'aplica|investi|compra').hasMatch(tudo);
   return Comprovante(
     texto: texto,
@@ -233,7 +244,8 @@ Comprovante lerComprovante(String texto, {required String hoje}) {
     vencimento: vencimento,
     banco: banco,
     saque: saque,
-    ano: RegExp(r'tesouro\s[a-z+\s-]{3,30}(20[2-9]\d)\b').firstMatch(tudo)?[1],
+    juros: juros,
+    ano: RegExp(r'tesouro\s[a-z+\s-]{3,45}(20[2-9]\d)\b').firstMatch(tudo)?[1],
     resgate: RegExp(r'(comprovante|solicitacao|confirmacao) de resgate|resgate (realizado|efetuado|solicitado|concluido)|valor (do resgate|resgatado)|voce resgatou').hasMatch(tudo) ||
         (!aplicou && RegExp(r'^resgate\b', multiLine: true).hasMatch(tudo)),
   );
@@ -258,6 +270,7 @@ Titulo? mesmoTitulo(Comprovante c, List<Titulo> abertos) {
   final iguais = [
     for (final t in abertos)
       if (t.produto == c.produto &&
+          (!t.tesouro || t.juros == c.juros) && // com e sem juros semestrais são títulos diferentes
           (c.vencimento == null || t.vencimento == null || t.vencimento == c.vencimento) &&
           (c.ano == null || t.vencimento == null || t.vencimento!.startsWith(c.ano!)) &&
           (c.taxa == null || t.indexador == c.indexador && t.taxa != null && (t.taxa! - c.taxa!).abs() < 0.005) &&

@@ -77,6 +77,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     s.addListener(_onState);
+    discreet.addListener(s.avisaJuros); // com os valores escondidos, o aviso dos juros vai sem o valor
     _start();
   }
 
@@ -84,6 +85,7 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     s.removeListener(_onState);
+    discreet.removeListener(s.avisaJuros);
     super.dispose();
   }
 

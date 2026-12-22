@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'config.dart';
 
-/// Ponte com o Android: pasta dos dados, cópia de segurança, lembrete mensal, avisos de vencimento e atualização do APK.
+/// Ponte com o Android: pasta dos dados, cópia de segurança, lembrete mensal, avisos de vencimento e de juros, e atualização do APK.
 class Native {
   static const _ch = MethodChannel('plantio/native');
   static bool get available => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -41,6 +41,13 @@ class Native {
   static Future<void> setMaturities(List<Map<String, Object?>> list) async {
     if (!available) return;
     await _ch.invokeMethod<bool>('setMaturities', {'lista': list});
+  }
+
+  /// Juros mensais e semestrais: o celular avisa no dia do pagamento, às 10h. Com o valor, o aviso não aparece na tela
+  /// bloqueada; com os valores escondidos no app, vai sem o valor.
+  static Future<void> setInterest(List<Map<String, Object?>> list) async {
+    if (!available) return;
+    await _ch.invokeMethod<bool>('setInterest', {'lista': list});
   }
 
   /// Aniversários: o celular avisa uma semana antes e no dia, às 9h, todo ano. Na tela bloqueada o nome não aparece.

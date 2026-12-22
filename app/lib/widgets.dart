@@ -57,6 +57,27 @@ class Notice extends StatelessWidget {
       );
 }
 
+/// Um campo de texto numa janela: o controlador vive enquanto a janela está na tela, inclusive enquanto ela fecha.
+class ComTexto extends StatefulWidget {
+  final String inicial;
+  final Widget Function(BuildContext context, TextEditingController ctrl) builder;
+  const ComTexto(this.inicial, {super.key, required this.builder});
+  @override
+  State<ComTexto> createState() => _ComTextoState();
+}
+
+class _ComTextoState extends State<ComTexto> {
+  late final _ctrl = TextEditingController(text: widget.inicial);
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _ctrl);
+}
+
 /// Link dourado sublinhado, com área de toque de 48.
 class LinkText extends StatelessWidget {
   final String text;
@@ -363,6 +384,9 @@ String? saqueTexto(Titulo t) => !t.podePrender
         saqueNoVencimento => 'Resgate só no vencimento',
         final data => 'Resgate a partir de ${dateBr(data)}',
       };
+
+/// null: só paga no resgate ou no vencimento.
+String? jurosTexto(Titulo t) => switch (t.juros) { 'mensal' => 'Paga juros todo mês, na sua conta', 'semestral' => 'Paga juros a cada seis meses, na sua conta', _ => null };
 
 /// Recarrega quando os valores são escondidos ou mostrados (o olho do topo).
 class Discreet extends StatelessWidget {

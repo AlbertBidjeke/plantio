@@ -59,7 +59,7 @@ class InicioPage extends StatelessWidget {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   spacing: 12,
                   children: [
-                    Text('Renda que você quer', style: Theme.of(context).textTheme.titleLarge),
+                    Text('Sua meta de renda', style: Theme.of(context).textTheme.titleLarge),
                     Text(
                       '${money0(alvo, always: true)}/mês',
                       style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
@@ -71,11 +71,11 @@ class InicioPage extends StatelessWidget {
                 const SizedBox(height: 12),
                 Text(
                   renda >= alvo
-                      ? 'Seu dinheiro já paga essa renda inteira. Colheita garantida!'
-                      : 'Seu dinheiro já paga ${(renda / alvo * 100).floor()}% dessa renda. Faltam ${money0(alvo - renda)} por mês.',
+                      ? 'Você chegou: seu dinheiro já rende isso por mês.'
+                      : 'Seu dinheiro já rende ${(renda / alvo * 100).floor()}% disso. Faltam ${money0(alvo - renda)} por mês.',
                   style: const TextStyle(fontSize: 17, color: P.texto),
                 ),
-                const LinkText('Ver o caminho até lá'),
+                LinkText(renda >= alvo ? 'Ver minha renda' : 'Ver quando eu chego lá'),
               ],
             ),
           ),
@@ -188,7 +188,7 @@ class InicioPage extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      discreet.value ? 'Valores escondidos' : (mesAtual >= 0 ? '+ ${money(mesAtual)} de rendimento este mês' : '${money(mesAtual)} este mês'),
+                      discreet.value ? 'Valores escondidos' : (mesAtual >= 0 ? '+ ${money(mesAtual)} neste mês, até hoje' : '${money(mesAtual)} este mês'),
                       style: const TextStyle(fontSize: 17, color: P.verdeClaro),
                     ),
                     const Padding(
@@ -203,7 +203,7 @@ class InicioPage extends StatelessWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Seu dinheiro rende por mês', style: TextStyle(fontSize: 16, color: P.azulClaro)),
+                              const Text('Rende por mês, mais ou menos', style: TextStyle(fontSize: 16, color: P.azulClaro)),
                               Text(
                                 money0(renda),
                                 style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: P.douradoClaro),
@@ -214,7 +214,7 @@ class InicioPage extends StatelessWidget {
                         const SizedBox(width: 8),
                         const Expanded(
                           flex: 2,
-                          child: Text('já descontado\no imposto', textAlign: TextAlign.right, style: TextStyle(fontSize: 14, color: P.azulClaro)),
+                          child: Text('já sem\no imposto', textAlign: TextAlign.right, style: TextStyle(fontSize: 14, color: P.azulClaro)),
                         ),
                       ],
                     ),

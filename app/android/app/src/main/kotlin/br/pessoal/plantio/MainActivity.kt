@@ -96,6 +96,14 @@ class MainActivity : FlutterFragmentActivity() {
                             else -> askNotif(result) { Maturities.set(this, list) }
                         }
                     }
+                    // --- juros mensais e semestrais: no dia do pagamento ---
+                    "setInterest" -> {
+                        val list = call.argument<List<Map<String, Any?>>>("lista") ?: emptyList()
+                        when {
+                            list.isEmpty() || notifGranted() || Reminder.asked(this) -> { Interest.set(this, list); result.success(notifGranted()) }
+                            else -> askNotif(result) { Interest.set(this, list) }
+                        }
+                    }
                     // --- atualizações (GitHub) ---
                     "appInfo" -> result.success(mapOf("version" to Updater.versionName(this), "abi" to Updater.abi()))
                     "checkUpdate" -> {

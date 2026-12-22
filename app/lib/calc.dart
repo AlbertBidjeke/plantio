@@ -194,10 +194,35 @@ double? cdiQueEmpata(Curves c, {required double valor, required double liquido, 
 /// Uma aplicação ainda investida (resgates tiram das mais antigas primeiro).
 class _Lot {
   final String date;
-  final double principal;
-  double remaining = 1.0; // fração ainda aplicada
-  double k = 1.0; // correção do saldo informado (extrato)
-  _Lot(this.date, this.principal);
+  double custo; // o que foi aplicado e ainda não voltou
+  double valor; // quanto valia em [desde]; daí em diante, segue a curva
+  String desde;
+  double face = 0; // Tesouro com juros: o valor de face no dia da aplicação, sobre o qual os juros são pagos
+  _Lot(this.date, double aplicado)
+      : custo = aplicado,
+        valor = aplicado,
+        desde = date;
+
+  bool get aberto => valor > 0;
+  void fecha() => custo = valor = face = 0;
+
+  /// Fica só com a fração [f].
+  void fica(double f) {
+    custo *= f;
+    valor *= f;
+    face *= f;
+    if (f < 1e-9) fecha();
+  }
+}
+
+/// Juros que caíram na conta durante o prazo. [devolvido]: parte do primeiro pagamento que é de antes da compra;
+/// não é rendimento, e diminui o que foi aplicado (Lei 12.431, art. 5º).
+class Juros {
+  final String data;
+  final double bruto, imposto, devolvido;
+  final double? ir;
+  const Juros(this.data, this.bruto, this.imposto, this.devolvido, this.ir);
+  double get liquido => bruto - imposto;
 }
 
 /// Foto de um título (ou da soma de vários) numa data.
@@ -242,7 +267,8 @@ class TituloCalc {
   final Titulo t;
   final List<Mov> movs; // deste título, em ordem
   final Curve curve;
-  TituloCalc(this.t, List<Mov> movs, this.curve)
+  final Curve? ipca; // só a inflação, para os juros dos títulos IPCA+
+  TituloCalc(this.t, List<Mov> movs, this.curve, {this.ipca})
       : movs = [...movs]..sort((a, b) {
             final c = a.data.compareTo(b.data);
             if (c != 0) return c;
@@ -253,54 +279,178 @@ class TituloCalc {
   /// Depois do vencimento o título para de render (o banco paga o valor na conta).
   String _cap(String date) => t.vencimento != null && date.compareTo(t.vencimento!) > 0 ? t.vencimento! : date;
 
-  double _value(_Lot l, String date) => l.principal * l.remaining * l.k * curve.factor(l.date, _cap(date));
+  double _value(_Lot l, String date) => l.valor * curve.factor(l.desde, _cap(date));
+
+  // ---------------------------------------------------------------- juros durante o prazo
+
+  int get _cadaMeses => t.juros == 'mensal' ? 1 : 6;
+
+  /// Os dias de juros, contados para trás a partir do vencimento; se não há banco no dia, paga no próximo dia útil.
+  /// O último pagamento vem junto com o vencimento e por isso fica de fora.
+  late final List<String> _datasJuros = () {
+    if (t.juros == null || t.vencimento == null || movs.isEmpty) return const <String>[];
+    final out = <String>[];
+    // um a mais, antes da primeira aplicação: é dele que se conta o período do primeiro pagamento
+    for (var n = 1; n <= 1200; n++) {
+      final certo = addMonthsDate(t.vencimento!, -n * _cadaMeses);
+      var d = parseIso(certo);
+      while (!isBusinessDay(d)) {
+        d = d.add(const Duration(days: 1));
+      }
+      out.add(isoDate(d));
+      if (certo.compareTo(movs.first.data) <= 0) break;
+    }
+    return out.reversed.toList();
+  }();
+
+  double _inflacao(String de, String ate) => t.indexador == 'ipca' ? ipca?.factor(de, _cap(ate)) ?? 1 : 1;
+
+  /// Juros de cada semestre sobre o valor de face: 6% ao ano no Tesouro IPCA+, 10% no Prefixado.
+  double get _cupom => math.sqrt(t.produto == 'tesouro_ipca' ? 1.06 : 1.10) - 1;
+
+  /// O valor de face do que foi comprado: o preço pago é a soma dos pagamentos futuros trazidos pela taxa contratada.
+  double _faceDe(double pago, String date) {
+    final y = 1 + (t.taxa ?? 0) / 100;
+    double hoje(String d) => math.pow(y, -daysBetween(date, d) / 365.25).toDouble();
+    var preco = (1 + _cupom) * hoje(t.vencimento!);
+    for (final d in _datasJuros) {
+      if (d.compareTo(date) > 0) preco += _cupom * hoje(d);
+    }
+    return pago / preco;
+  }
+
+  /// Quanto os juros pagam em [date] se a aplicação valer [v]: no Tesouro, o cupom; no banco, tudo o que passou do
+  /// valor aplicado (corrigido pela inflação, nos títulos IPCA+).
+  double _jurosEm(_Lot l, String date, double v) =>
+      (t.tesouro ? _cupom * l.face * _inflacao(l.date, date) : v - l.custo * _inflacao(l.date, date)).clamp(0.0, math.max(0.0, v)).toDouble();
+
+  Juros _paga(_Lot l, String antes, String d) {
+    final v = _value(l, d), c = _jurosEm(l, d, v);
+    // Tesouro comprado no meio do período: os juros de antes da compra já estavam no preço pago
+    final meu = t.tesouro && l.date.compareTo(antes) > 0 ? daysBetween(l.date, d) / daysBetween(antes, d) : 1.0;
+    final volta = math.min(l.custo, c * (1 - meu));
+    l
+      ..valor = v - c
+      ..desde = d
+      ..custo -= volta;
+    return Juros(d, c, _imposto(l.date, d, c - volta), volta, t.irFixo(l.date));
+  }
+
+  /// Os juros que já caíram na conta até [date], por aplicação, do mais antigo ao mais novo.
+  List<Juros> jurosAte(String date) {
+    if (t.juros == null) return const [];
+    return _pagos[date] ??= () {
+      final out = <Juros>[];
+      _lots(date, pagou: out.add);
+      return out;
+    }();
+  }
+
+  final _pagos = <String, List<Juros>>{};
+
+  /// O próximo pagamento de juros depois de [date], já sem imposto.
+  (String, double)? proximoJuros(String date, double real) => futurosJuros(date, real, n: 1).firstOrNull;
+
+  /// Os [n] próximos pagamentos de juros depois de [date], já sem imposto, estimados com [real]: o rendimento bruto de
+  /// um mês sem a inflação (nos títulos IPCA+, a correção não é paga com os juros).
+  List<(String, double)> futurosJuros(String date, double real, {int n = 12}) {
+    final datas = [for (final d in _datasJuros) if (d.compareTo(date) > 0) d].take(n).toList();
+    if (datas.isEmpty) return const [];
+    final lots = [for (final l in _lots(date)) if (l.aberto) l];
+    final out = <(String, double)>[];
+    for (final (i, d) in datas.indexed) {
+      var soma = 0.0;
+      for (final l in lots) {
+        // depois do primeiro pagamento, o título do banco volta ao valor aplicado e recomeça
+        final de = i == 0 ? _value(l, date) : (t.tesouro ? _value(l, date) : l.custo * _inflacao(l.date, date));
+        final x = _jurosEm(l, date, de * math.pow(1 + real, daysBetween(i == 0 ? date : datas[i - 1], d) / 30.4375));
+        soma += x - _imposto(l.date, d, x);
+      }
+      if (soma > 0.005) out.add((d, soma));
+    }
+    return out;
+  }
+
+  /// Quanto cai na conta por mês, em média, já sem o imposto de longo prazo. [taxaReal]: o rendimento bruto de um mês
+  /// que não é inflação.
+  double jurosPorMes(String date, double taxaReal) {
+    if (!_datasJuros.any((d) => d.compareTo(date) > 0)) return 0;
+    var soma = 0.0;
+    for (final l in _lots(date)) {
+      if (!l.aberto) continue;
+      final base = _inflacao(l.date, date);
+      soma += (t.tesouro ? _cupom * l.face * base / 6 : l.custo * base * taxaReal) * (1 - (t.irFixo(l.date) ?? longTermIr));
+    }
+    return soma;
+  }
 
   /// [sacou] recebe cada parte resgatada; [sobrou], o que o banco pagou além do valor estimado pelo app.
-  List<_Lot> _lots(String date, {void Function(_Lot l, String data, double custo, double bruto)? sacou, void Function(_Lot l, String data, double valor)? sobrou}) {
+  /// [pagou], os juros que caíram na conta.
+  List<_Lot> _lots(String date, {void Function(Juros j)? pagou, void Function(_Lot l, String data, double custo, double bruto)? sacou, void Function(_Lot l, String data, double valor)? sobrou}) {
     final lots = <_Lot>[];
+    var prox = 0;
+    void juros(String ate) {
+      for (; prox < _datasJuros.length && _datasJuros[prox].compareTo(ate) <= 0; prox++) {
+        final d = _datasJuros[prox];
+        if (curve.isEmpty || d.compareTo(curve.first!) <= 0) continue; // antes do histórico não há como calcular
+        for (final l in lots) {
+          if (!l.aberto || l.date.compareTo(d) >= 0) continue;
+          final j = _paga(l, prox == 0 ? l.date : _datasJuros[prox - 1], d);
+          if (j.bruto > 0) pagou?.call(j);
+        }
+      }
+    }
+
     for (final m in movs) {
       if (m.data.compareTo(date) > 0) break;
+      juros(m.data); // no mesmo dia, os juros vêm antes
       switch (m.tipo) {
         case 'aplicacao':
-          lots.add(_Lot(m.data, m.valor));
+          final l = _Lot(m.data, m.valor);
+          if (t.tesouro && _datasJuros.isNotEmpty && m.data.compareTo(t.vencimento!) < 0) l.face = _faceDe(m.valor, m.data);
+          lots.add(l);
         case 'resgate' when m.tudo:
           // o valor do banco vale mais que a estimativa: a diferença se divide entre as aplicações
-          final v = lots.fold(0.0, (a, l) => a + (l.remaining > 0 ? _value(l, m.data) : 0));
+          final v = lots.fold(0.0, (a, l) => a + _value(l, m.data));
           for (final l in lots) {
-            if (l.remaining > 0 && v > 0) sacou?.call(l, m.data, l.principal * l.remaining, _value(l, m.data) * m.valor / v);
-            l.remaining = 0;
+            if (l.aberto && v > 0) sacou?.call(l, m.data, l.custo, _value(l, m.data) * m.valor / v);
+            l.fecha();
           }
         case 'resgate':
           var left = m.valor;
           _Lot? ultimo;
           for (final l in lots) {
             if (left <= 1e-9) break;
-            if (l.remaining <= 0) continue;
+            if (!l.aberto) continue;
             final v = _value(l, m.data);
             if (v <= 0) continue;
             final take = math.min(v, left);
-            sacou?.call(l, m.data, l.principal * l.remaining * take / v, take);
+            sacou?.call(l, m.data, l.custo * take / v, take);
             ultimo = l;
-            l.remaining *= 1 - take / v;
-            if (l.remaining < 1e-9) l.remaining = 0;
+            l.fica(1 - take / v);
             left -= take;
           }
           if (left > 0.005 && ultimo != null) sobrou?.call(ultimo, m.data, left);
         case 'saldo':
-          final v = lots.fold(0.0, (a, l) => a + (l.remaining > 0 ? _value(l, m.data) : 0));
+          final v = lots.fold(0.0, (a, l) => a + _value(l, m.data));
           if (m.valor <= 0) {
             for (final l in lots) {
-              if (l.remaining > 0) sacou?.call(l, m.data, l.principal * l.remaining, _value(l, m.data));
-              l.remaining = 0;
+              if (l.aberto) sacou?.call(l, m.data, l.custo, _value(l, m.data));
+              l.fecha();
             }
           } else if (v > 0) {
             final ratio = m.valor / v;
             for (final l in lots) {
-              l.k *= ratio;
+              l.valor *= ratio;
+              // o preço do dia não muda os juros do Tesouro; só na aplicação de antes do histórico é o saldo que diz o valor de face
+              if (l.face > 0 && !curve.isEmpty && daysBetween(l.date, curve.first!) > 7 && m.data.compareTo(t.vencimento!) < 0) {
+                l.face = _faceDe(_value(l, m.data), m.data) / _inflacao(l.date, m.data);
+              }
             }
           }
       }
     }
+    juros(date);
     return lots;
   }
 
@@ -308,8 +458,8 @@ class TituloCalc {
     var invested = 0.0, gross = 0.0, tax = 0.0;
     final end = _cap(date);
     for (final l in _lots(date)) {
-      if (l.remaining <= 0) continue;
-      final base = l.principal * l.remaining;
+      if (!l.aberto) continue;
+      final base = l.custo;
       final v = _value(l, date);
       invested += base;
       gross += v;
@@ -328,7 +478,7 @@ class TituloCalc {
   }
 
   /// A mesma conta sem um dos registros (para corrigir um resgate, ele próprio não pode contar).
-  TituloCalc sem(int movId) => TituloCalc(t, [for (final m in movs) if (m.id != movId) m], curve);
+  TituloCalc sem(int movId) => TituloCalc(t, [for (final m in movs) if (m.id != movId) m], curve, ipca: ipca);
 
   /// Quanto de imposto e quanto cai na conta ao resgatar [bruto] em [date]. [tudo]: zera o título por esse valor.
   ContaResgate contaResgate(String date, double bruto, {bool tudo = false}) => _conta(_lots(date), date, bruto, tudo);
@@ -349,11 +499,11 @@ class TituloCalc {
   }
 
   ContaResgate _conta(List<_Lot> lots, String date, double bruto, bool tudo) {
-    final abertos = [for (final l in lots) if (l.remaining > 0) l], end = _cap(date);
+    final abertos = [for (final l in lots) if (l.aberto) l], end = _cap(date);
     final vale = abertos.fold(0.0, (a, l) => a + _value(l, date));
     var custo = 0.0, imposto = 0.0, left = bruto;
     for (final l in abertos) {
-      final v = _value(l, date), base = l.principal * l.remaining;
+      final v = _value(l, date), base = l.custo;
       if (v <= 0) continue;
       final sai = tudo ? v * bruto / vale : math.min(v, left);
       final c = tudo ? base : base * sai / v;
@@ -366,8 +516,9 @@ class TituloCalc {
     return ContaResgate(custo, bruto, imposto, vale, tudo: tudo);
   }
 
-  /// O que foi resgatado no ano, aplicação por aplicação, e quanto o banco pagou além do estimado.
-  (List<Saque>, double) saquesDoAno(int ano) {
+  /// O que foi resgatado ou pago como juros no ano, aplicação por aplicação, e quanto o banco pagou além do estimado.
+  /// [ate]: hoje, no ano que ainda não acabou (os juros que ainda não caíram não contam).
+  (List<Saque>, double) saquesDoAno(int ano, {String? ate}) {
     final out = <Saque>[];
     var alem = 0.0;
     void soma(_Lot l, String data, double custo, double bruto) {
@@ -379,17 +530,20 @@ class TituloCalc {
       soma(l, data, 0, v); // é rendimento também: o valor do banco vale mais que a estimativa
       if (data.startsWith('$ano-')) alem += v;
     });
+    for (final j in jurosAte(ate ?? '$ano-12-31')) {
+      if (j.data.startsWith('$ano-')) out.add(Saque(j.data, j.devolvido, j.bruto, j.imposto, j.ir));
+    }
     return (out, alem);
   }
 
   /// Data da aplicação mais antiga ainda investida e a mais nova (para o aviso da faixa do IR).
-  List<String> openLotDates(String date) => [for (final l in _lots(date)) if (l.remaining > 0) l.date];
+  List<String> openLotDates(String date) => [for (final l in _lots(date)) if (l.aberto) l.date];
 
   /// O imposto de quem deixa o dinheiro por mais de dois anos (para a renda mensal): a média das aplicações abertas.
   double irLongoPrazo(String date) {
     var v = 0.0, ir = 0.0;
     for (final l in _lots(date)) {
-      if (l.remaining <= 0) continue;
+      if (!l.aberto) continue;
       final x = _value(l, date);
       v += x;
       ir += x * (t.irFixo(l.date) ?? longTermIr);
@@ -405,13 +559,16 @@ class TituloCalc {
     return !hasBalance && daysBetween(first, curve.first!) > 7;
   }
 
-  /// O que entrou menos o que saiu entre [from] (exclusive) e [to] (inclusive).
+  /// O que entrou menos o que saiu (resgates e juros) entre [from] (exclusive) e [to] (inclusive).
   double netFlow(String from, String to) {
     var v = 0.0;
     for (final m in movs) {
       if (m.data.compareTo(from) <= 0 || m.data.compareTo(to) > 0) continue;
       if (m.tipo == 'aplicacao') v += m.valor;
       if (m.tipo == 'resgate') v -= m.valor;
+    }
+    for (final j in jurosAte(to)) {
+      if (j.data.compareTo(from) > 0) v -= j.bruto;
     }
     return v;
   }

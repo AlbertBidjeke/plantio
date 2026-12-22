@@ -71,6 +71,8 @@ class Titulo {
   /// Quando dá para resgatar o CDB ou a LCI/LCA: [saqueSempre], [saqueNoVencimento] ou a data (AAAA-MM-DD) a partir
   /// da qual está livre. null: a pessoa ainda não disse.
   final String? saque;
+  /// Paga juros na conta durante o prazo: 'mensal' ou 'semestral'. null: só no resgate ou no vencimento.
+  final String? juros;
   const Titulo({
     required this.id,
     required this.nome,
@@ -82,6 +84,7 @@ class Titulo {
     this.metaId,
     this.emissaoAntiga = false,
     this.saque,
+    this.juros,
   });
 
   /// Só CDB e LCI/LCA podem ficar presos: o Tesouro é recomprado todo dia útil, e a poupança sai na hora.
@@ -137,8 +140,16 @@ class Titulo {
         metaId: j['meta_id'] as int?,
         emissaoAntiga: j['emissao_antiga'] == true,
         saque: j['saque'] as String?,
+        juros: j['juros'] as String?,
       );
 }
+
+/// De quanto em quanto tempo cada tipo pode pagar juros. O Tesouro IPCA+ e o Prefixado têm a versão com juros semestrais.
+List<String> jurosDe(String produto) => switch (produto) {
+      'cdb' || 'lci_lca' => const ['mensal', 'semestral'],
+      'tesouro_ipca' || 'tesouro_pre' => const ['semestral'],
+      _ => const [],
+    };
 
 const saqueSempre = 'sempre', saqueNoVencimento = 'vencimento';
 bool podePrenderDe(String produto) => produto == 'cdb' || produto == 'lci_lca';

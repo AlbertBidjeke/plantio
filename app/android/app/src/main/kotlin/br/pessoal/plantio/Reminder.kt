@@ -92,10 +92,12 @@ class ReminderReceiver : BroadcastReceiver() {
             }
             Maturities.ACTION -> Maturities.check(ctx)
             Birthdays.ACTION -> Birthdays.check(ctx)
+            Interest.ACTION -> Interest.check(ctx)
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED -> {
                 if (Reminder.enabled(ctx)) Reminder.schedule(ctx)
                 if (Maturities.hasAny(ctx)) Maturities.schedule(ctx)
                 if (Birthdays.hasAny(ctx)) Birthdays.schedule(ctx)
+                if (Interest.hasAny(ctx)) Interest.schedule(ctx)
             }
         }
     }

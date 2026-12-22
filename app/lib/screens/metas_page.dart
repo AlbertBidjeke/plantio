@@ -39,24 +39,27 @@ class MetasPage extends StatelessWidget {
               label: const Text('Nova'),
             ),
           ]),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(color: P.marinho, borderRadius: BorderRadius.circular(20)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const Expanded(child: Text('Renda mensal', style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white))),
-                Text('${alvo <= 0 ? 0 : (renda / alvo * 100).floor()}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: P.douradoClaro)),
+          // quem só quer juntar para planos nunca escolheu uma renda
+          if (d.pessoa.objetivo != 'metas') ...[
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: P.marinho, borderRadius: BorderRadius.circular(20)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Expanded(child: Text('Meta de renda', style: TextStyle(fontFamily: serif, fontSize: 22, fontWeight: FontWeight.w700, color: Colors.white))),
+                  Text('${alvo <= 0 ? 0 : (renda / alvo * 100).floor()}%', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: P.douradoClaro)),
+                ]),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(7),
+                  child: LinearProgressIndicator(value: alvo <= 0 ? 0 : (renda / alvo).clamp(0, 1), minHeight: 14, color: P.dourado, backgroundColor: P.linhaMarinho),
+                ),
+                const SizedBox(height: 12),
+                Text('Seu dinheiro rende ${money0(renda)} dos ${money0(alvo, always: true)} por mês que você quer', style: const TextStyle(fontSize: 17, color: P.azulClaro)),
               ]),
-              const SizedBox(height: 12),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(7),
-                child: LinearProgressIndicator(value: alvo <= 0 ? 0 : (renda / alvo).clamp(0, 1), minHeight: 14, color: P.dourado, backgroundColor: P.linhaMarinho),
-              ),
-              const SizedBox(height: 12),
-              Text('${money0(renda)} de ${money0(alvo, always: true)} por mês · é a meta principal', style: const TextStyle(fontSize: 17, color: P.azulClaro)),
-            ]),
-          ),
+            ),
+          ],
           for (final m in quase) ...[
             const SizedBox(height: 16),
             Box(

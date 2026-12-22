@@ -1,5 +1,5 @@
 // Resumo do ano para o Imposto de Renda, com o que está registrado no app.
-// Bens e Direitos: o que foi aplicado e ainda não voltou, sem o rendimento. Rendimentos: só o que foi resgatado no ano,
+// Bens e Direitos: o que foi aplicado e ainda não voltou, sem o rendimento. Rendimentos: só o que foi resgatado ou pago como juros no ano,
 // já sem o imposto. Quem manda é o informe do banco; este resumo serve para conferir.
 
 import 'carteira.dart';
@@ -40,7 +40,7 @@ Relatorio resumoIr(Carteira c, int ano, {bool tela = false}) {
   for (final t in titulos) {
     final k = c.calcs[t.id]!;
     final a = c.snapOf(t, antes), f = c.snapOf(t, ate);
-    final (saques, alem) = k.saquesDoAno(ano);
+    final (saques, alem) = k.saquesDoAno(ano, ate: ate);
     if (a.invested > 0.005 || f.invested > 0.005) {
       final nova = t.produto == 'lci_lca' && [...k.openLotDates(antes), ...k.openLotDates(ate)].any((x) => t.irFixo(x) != 0);
       final codigo = nova ? semCodigo : switch (t.produto) { 'poupanca' => '04 / 01', 'lci_lca' => '04 / 03', _ => '04 / 02' };
@@ -82,12 +82,12 @@ Relatorio resumoIr(Carteira c, int ano, {bool tela = false}) {
         'Rendimentos',
         linhas.isEmpty ? [['Nenhum resgate com rendimento registrado em $ano.']] : linhas,
         colunas: linhas.isEmpty ? const [] : const ['Banco', 'Ficha', 'Código', 'Valor líquido'],
-        nota: 'Só o rendimento do que foi resgatado no ano, já sem IR e IOF. O que continua aplicado não entra.',
+        nota: 'Só o rendimento do que foi resgatado e os juros pagos no ano, já sem IR e IOF. O que continua aplicado não entra.',
       ),
       if (conferir.isNotEmpty) Secao('Para conferir', [for (final x in conferir) [x]]),
       Secao('Antes de declarar', [
         const ['Use o informe de rendimentos de cada banco ou corretora. Se algum número for diferente, vale o do informe.'],
-        const ['Títulos que pagam juros durante o prazo têm rendimento mesmo sem resgate. O app não acompanha esses juros.'],
+        const ['Títulos que pagam juros todo mês ou a cada seis meses têm rendimento mesmo sem resgate. O app só conta esses juros se isso estiver marcado no título, e o valor é uma estimativa.'],
         ['Os códigos são os da declaração de 2026${ano > 2025 ? ' e podem mudar na de ${ano + 1}' : ''}.'],
       ]),
     ],

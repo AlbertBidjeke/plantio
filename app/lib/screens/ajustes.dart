@@ -38,21 +38,18 @@ class _AjustesPageState extends State<AjustesPage> {
   }
 
   Future<void> _nome() async {
-    final ctrl = TextEditingController(text: s.data!.pessoa.nome);
-    final ok = await showDialog<bool>(
+    final name = (await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (_) => ComTexto(s.data!.pessoa.nome, builder: (ctx, ctrl) => AlertDialog(
         title: const Text('Seu nome'),
         content: TextField(controller: ctrl, maxLength: 40, autofocus: true, textCapitalization: TextCapitalization.words, style: const TextStyle(fontSize: 20)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Salvar')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancelar')),
+          FilledButton(style: FilledButton.styleFrom(minimumSize: const Size(64, 48)), onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Salvar')),
         ],
-      ),
-    );
-    final name = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok == true && name.isNotEmpty) await _save(() => s.store.updateMe(name: name));
+      )),
+    ))?.trim();
+    if (name != null && name.isNotEmpty) await _save(() => s.store.updateMe(name: name));
   }
 
   Future<void> _objetivo() async {

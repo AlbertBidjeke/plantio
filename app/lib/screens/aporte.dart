@@ -124,7 +124,9 @@ class _AportePageState extends State<AportePage> {
     _draft.taxa.text = x.taxa == null ? '' : x.taxa!.toString().replaceAll(RegExp(r'\.0$'), '').replaceAll('.', ',');
     _draft.vencimento = x.vencimento;
     if (x.banco != null) _draft.banco.text = x.banco!;
-    _draft.leSaque(x.saque);
+    _draft
+      ..leSaque(x.saque)
+      ..juros = x.juros;
     _draft.nome.text = _draft.sugestao();
   }
 

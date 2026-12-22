@@ -22,5 +22,12 @@ int monthsBetween(String from, String to) =>
 /// Último dia do mês (AAAA-MM) -> AAAA-MM-DD.
 String monthEnd(String ym) => isoDate(DateTime.utc(int.parse(ym.substring(0, 4)), int.parse(ym.substring(5, 7)) + 1, 0));
 
+/// [n] meses depois (ou antes) de uma data, no mesmo dia; o dia 31 vira o último dia dos meses curtos.
+String addMonthsDate(String d, int n) {
+  final fim = monthEnd(addMonths(d.substring(0, 7), n));
+  final mesmo = '${fim.substring(0, 8)}${d.substring(8, 10)}';
+  return mesmo.compareTo(fim) > 0 ? fim : mesmo;
+}
+
 /// Hoje no horário de Brasília (UTC-3, sem horário de verão), AAAA-MM-DD.
 String todayBr() => isoDate(DateTime.now().toUtc().subtract(const Duration(hours: 3)));

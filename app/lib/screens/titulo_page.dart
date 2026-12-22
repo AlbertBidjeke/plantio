@@ -72,6 +72,10 @@ class _Body extends StatelessWidget {
       body: SafeArea(
         child: Discreet(builder: (context) {
           final snap = c.snapOf(t);
+          final naConta = c.caiNaConta(t), proximo = c.proximoJuros(t);
+          final recebidos = calc.jurosAte(d.hoje).fold(0.0, (a, j) => a + j.liquido);
+          // o ajuste do primeiro pagamento (juros de antes da compra) só interessa ao imposto: aqui aparece o que a pessoa aplicou
+          final ajuste = movs.any((m) => m.tipo == 'resgate') ? 0.0 : calc.jurosAte(d.hoje).fold(0.0, (a, j) => a + j.devolvido);
           final mensal = snap.gross * c.netMonthlyRate(t);
           final dates = calc.openLotDates(d.hoje);
           final lciPaga = dates.any((x) => (t.irFixo(x) ?? 0) > 0);
@@ -86,6 +90,7 @@ class _Body extends StatelessWidget {
               ].join(' · '),
               style: const TextStyle(fontSize: 16, color: P.apagado),
             ),
+            if (jurosTexto(t) case final texto?) Text(texto, style: const TextStyle(fontSize: 16, color: P.apagado)),
             if (saqueTexto(t) case final texto?)
               Text(texto, style: const TextStyle(fontSize: 16, color: P.apagado))
             else if (t.livre(d.hoje) == null)
@@ -96,12 +101,15 @@ class _Body extends StatelessWidget {
                 const Text('Vale hoje', style: TextStyle(fontSize: 17, color: P.apagado)),
                 Text(money(snap.gross), style: const TextStyle(fontFamily: serif, fontSize: 34, fontWeight: FontWeight.w700, color: P.marinho)),
                 const SizedBox(height: 8),
-                KV('Você aplicou', money(snap.invested)),
-                KV('Rendeu até hoje', money(snap.earnings), color: snap.earnings >= 0 ? P.verde : P.vermelho),
+                KV('Você aplicou', money(snap.invested + ajuste)),
+                if (t.juros != null) KV('Juros que já caíram na conta', money(recebidos), color: P.verde),
+                KV(t.juros == null ? 'Rendeu até hoje' : 'Rendeu e ainda está no título', money(snap.earnings - ajuste), color: snap.earnings - ajuste >= 0 ? P.verde : P.vermelho),
                 if (t.tabelaRegressiva || lciPaga) KV('Imposto se sacar hoje', money(snap.tax)),
                 KV('Se sacar hoje, recebe', money(snap.net), bold: true),
                 const Divider(height: 24),
                 KV('Rende por mês, já sem imposto', money(mensal), bold: true, color: P.douradoTexto),
+                if (naConta > 0.005) KV('Disso, cai na conta', money(naConta)),
+                if (proximo != null) KV('Próximos juros, em ${dateBr(proximo.$1)}', 'cerca de ${money(proximo.$2)}'),
               ]),
             ),
             if (t.tabelaRegressiva && dates.isNotEmpty) ...[
@@ -314,6 +322,7 @@ class _EditTituloState extends State<_EditTitulo> {
               draft: _draft,
               metas: widget.s.data!.metas,
               hoje: widget.s.data!.hoje,
+              temResgate: widget.s.data!.movs.any((m) => m.tituloId == widget.t.id && m.tipo == 'resgate'),
               aplicadoEm: [for (final m in widget.s.data!.movs) if (m.tituloId == widget.t.id && m.tipo == 'aplicacao') m.data].fold<String>('', (a, b) => a.compareTo(b) > 0 ? a : b),
             )),
             const SizedBox(height: 20),

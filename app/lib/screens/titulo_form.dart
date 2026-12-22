@@ -22,6 +22,7 @@ class TituloDraft {
   bool nomeEditado = false;
   String? saque; // null (não sei), saqueSempre, saqueNoVencimento ou 'data' (a partir de [saqueDe])
   String? saqueDe;
+  String? juros; // null (só no fim), 'mensal' ou 'semestral'
 
   TituloDraft();
 
@@ -39,6 +40,7 @@ class TituloDraft {
       ..metaId = t.metaId
       ..emissaoAntiga = t.emissaoAntiga
       ..nomeEditado = true
+      ..juros = t.juros
       ..leSaque(t.saque);
     d.taxa.text = t.taxa == null ? '' : t.taxa!.toStringAsFixed(t.taxa == t.taxa!.roundToDouble() ? 0 : 2).replaceAll('.', ',');
     d.banco.text = t.instituicao ?? '';
@@ -65,11 +67,14 @@ class TituloDraft {
         _ => '',
       };
 
+  /// Os juros durante o prazo, se este tipo de título puder pagar assim.
+  String? get jurosPagos => jurosDe(produto).contains(juros) ? juros : null;
+
   /// Nome sugerido: "CDB Banco Azul 2030", "Tesouro IPCA+ 2035".
   String sugestao() {
     final ano = vencimento?.substring(0, 4) ?? '';
     final b = banco.text.trim();
-    return [produtos[produto] ?? '', if (!tesouro && b.isNotEmpty) b, ano].where((x) => x.isNotEmpty).join(' ');
+    return [produtos[produto] ?? '', if (tesouro && jurosPagos != null) 'com juros', if (!tesouro && b.isNotEmpty) b, ano].where((x) => x.isNotEmpty).join(' ');
   }
 
   /// Confere os campos; devolve a mensagem do primeiro problema, ou null se está tudo certo.
@@ -99,6 +104,7 @@ class TituloDraft {
         'vencimento': precisaVencimento ? vencimento : null,
         'meta_id': metaId,
         'emissao_antiga': produto == 'lci_lca' && emissaoAntiga,
+        'juros': jurosPagos,
         'saque': podePrenderDe(produto) ? (saque == 'data' ? saqueDe : saque) : null,
       };
 
@@ -121,7 +127,9 @@ class TituloForm extends StatefulWidget {
   final double? ipca12m;
   /// Quando o dinheiro foi aplicado (a aplicação mais nova, ao editar): LCI e LCA de 2027 em diante pagam imposto.
   final String? aplicadoEm;
-  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.ipca12m, this.aplicadoEm, this.onChanged});
+  /// O título já tem resgates registrados: se algum era de juros, passaria a contar duas vezes.
+  final bool temResgate;
+  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.ipca12m, this.aplicadoEm, this.temResgate = false, this.onChanged});
   @override
   State<TituloForm> createState() => _TituloFormState();
 }
@@ -289,6 +297,39 @@ class _TituloFormState extends State<TituloForm> {
             _nome();
           }),
         ),
+      ],
+      if (jurosDe(d.produto) case final opcoes when opcoes.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        const Text('Quando ele paga os juros?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text(
+          d.tesouro ? 'Os que caem na conta têm "com juros semestrais" no nome.' : 'A maioria paga tudo no fim. Na dúvida, deixe assim.',
+          style: const TextStyle(fontSize: 16, color: P.apagado),
+        ),
+        const SizedBox(height: 10),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final (v, nome) in [(null, 'Só no fim'), if (opcoes.contains('mensal')) ('mensal', 'Todo mês'), ('semestral', 'A cada seis meses')])
+            ChoiceChip(
+              label: Text(nome),
+              selected: d.jurosPagos == v,
+              onSelected: (_) => setState(() {
+                d.juros = v;
+                _nome();
+              }),
+              selectedColor: P.marinho,
+              labelStyle: TextStyle(fontSize: 17, color: d.jurosPagos == v ? Colors.white : P.tinta, fontWeight: FontWeight.w600),
+              showCheckmark: false,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+            ),
+        ]),
+        if (d.jurosPagos != null) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Esses juros caem na sua conta. O app calcula cada pagamento sozinho: não precisa registrar.'
+            '${widget.temResgate ? ' Se você já registrou juros como resgate, apague esses registros para não contar duas vezes.' : ''}',
+            style: const TextStyle(fontSize: 16, color: P.texto),
+          ),
+        ],
       ],
       if (podePrenderDe(d.produto)) ...[
         const SizedBox(height: 18),

@@ -32,7 +32,17 @@ Secao parte(Relatorio r, String titulo) => r.secoes.firstWhere((s) => s.titulo =
 double reais(String s) => parseCents(s.replaceAll('\u00A0', ' '))! / 100;
 
 void main() {
-  setUpAll(() => initializeDateFormatting('pt_BR'));
+  setUpAll(() async {
+    await initializeDateFormatting('pt_BR');
+    // a letra padrão dos testes é bem mais larga que a do celular
+    for (final familia in ['Roboto', 'serif']) {
+      final f = FontLoader(familia);
+      for (final x in ['Regular', 'Bold']) {
+        f.addFont(File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/Roboto-$x.ttf').readAsBytes().then((b) => ByteData.sublistView(b)));
+      }
+      await f.load();
+    }
+  });
   tearDown(() => discreet.value = false);
 
   test('metade resgatada: metade do custo fica, e só o rendimento dela conta, já sem o imposto', () async {
@@ -133,6 +143,9 @@ void main() {
         home: Scaffold(body: RendaPage(s)),
       ));
       await t.pump();
+      await t.scrollUntilVisible(find.text('Resumo para o Imposto de Renda'), 300);
+      await t.ensureVisible(find.text('Resumo para o Imposto de Renda'));
+      await t.pumpAndSettle();
       await t.tap(find.text('Resumo para o Imposto de Renda'));
       await t.pumpAndSettle();
       expect(find.text('Código: 06'), findsOneWidget);
