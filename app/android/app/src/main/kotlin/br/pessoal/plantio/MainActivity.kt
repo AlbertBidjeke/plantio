@@ -85,6 +85,13 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     // --- parabéns: abre o WhatsApp com a mensagem; a pessoa escolhe o contato e envia ---
                     "enviaTexto" -> result.success(enviaTexto(call.argument<String>("texto")!!.take(500)))
+                    // --- atalhos dos bancos ---
+                    "apps" -> background(result) { Bancos.lista(applicationContext) }
+                    "iconeApp" -> {
+                        val pacote = call.argument<String>("pacote")!!
+                        background(result) { Bancos.icone(applicationContext, pacote) }
+                    }
+                    "abreApp" -> result.success(Bancos.abrir(this, call.argument<String>("pacote")!!))
                     // --- comprovante compartilhado pelo app do banco ---
                     "temComprovante" -> result.success(Comprovante.tem())
                     "lerComprovante" -> comprovante(result)

@@ -1,9 +1,21 @@
 // Dados de exemplo para testar no computador (build com --dart-define=EXEMPLO=true). Nunca aparece no APK.
 
 import 'dates.dart';
+import 'model.dart';
 import 'state.dart';
 
 const exampleMode = bool.fromEnvironment('EXEMPLO', defaultValue: false);
+
+/// Apps inventados, para ver a escolha dos bancos no computador.
+const appsDeExemplo = [
+  AppBanco('br.exemplo.azul', 'Banco Azul'),
+  AppBanco('br.exemplo.rosa', 'Banco Rosa'),
+  AppBanco('br.exemplo.verde', 'Banco Verde'),
+  AppBanco('br.exemplo.tesouro', 'Tesouro Direto'),
+  AppBanco('br.exemplo.corretora', 'Corretora Sol Nascente'),
+  AppBanco('br.exemplo.fotos', 'Fotos'),
+  AppBanco('br.exemplo.receitas', 'Receitas'),
+];
 
 /// Helena, 58 anos: sete títulos e duas metas, com datas relativas a hoje.
 Future<void> seedExample(AppState s) async {

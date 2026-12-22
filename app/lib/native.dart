@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'config.dart';
+import 'model.dart';
 
 /// Ponte com o Android: pasta dos dados, cópia de segurança, lembrete mensal, avisos de vencimento e de juros, e atualização do APK.
 class Native {
@@ -61,6 +62,37 @@ class Native {
     if (!available) return false;
     try {
       return await _ch.invokeMethod<bool>('enviaTexto', {'texto': texto}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Os apps com ícone neste celular (só o nome e o endereço de cada um; nada sai daqui).
+  static Future<List<AppBanco>> apps() async {
+    if (!available) return const [];
+    try {
+      final l = await _ch.invokeListMethod<Map>('apps') ?? const [];
+      return [for (final a in l) ?AppBanco.ler(a)];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// O ícone de um app (PNG quadrado). null se ele não está no celular.
+  static Future<Uint8List?> iconeApp(String pacote) async {
+    if (!available) return null;
+    try {
+      return await _ch.invokeMethod<Uint8List>('iconeApp', {'pacote': pacote});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Abre outro app do celular, como se a pessoa tocasse no ícone dele. false se não deu.
+  static Future<bool> abreApp(String pacote) async {
+    if (!available) return false;
+    try {
+      return await _ch.invokeMethod<bool>('abreApp', {'pacote': pacote}) ?? false;
     } catch (_) {
       return false;
     }

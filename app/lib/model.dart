@@ -254,6 +254,25 @@ class SelicDay {
   const SelicDay(this.date, this.rate, [this.estimated = false]);
 }
 
+/// O app de um banco no celular: um atalho no Início.
+class AppBanco {
+  static const max = 8;
+  static final _pacote = RegExp(r'^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$');
+  final String pacote, nome; // pacote: o endereço do app no Android (com.banco.app)
+  const AppBanco(this.pacote, this.nome);
+
+  /// null se não tiver a forma certa. O nome comprido é cortado.
+  static AppBanco? ler(Object? j) {
+    if (j is! Map) return null;
+    final p = j['pacote'], n = j['nome'];
+    if (p is! String || p.length > 200 || !_pacote.hasMatch(p) || n is! String) return null;
+    final nome = String.fromCharCodes(n.trim().runes.take(40)).trim();
+    return nome.isEmpty ? null : AppBanco(p, nome);
+  }
+
+  Map<String, dynamic> toJson() => {'pacote': pacote, 'nome': nome};
+}
+
 class AppData {
   final String hoje;
   final Pessoa pessoa;
@@ -264,6 +283,7 @@ class AppData {
   final Map<String, double> ipca; // AAAA-MM -> % no mês
   final List<Aniversario> aniversarios;
   final Consultor? consultor;
+  final List<AppBanco>? bancos; // atalhos do Início; null: ainda não escolheu; vazio: não quis
   const AppData({
     required this.hoje,
     required this.pessoa,
@@ -274,6 +294,7 @@ class AppData {
     required this.ipca,
     this.aniversarios = const [],
     this.consultor,
+    this.bancos,
   });
 
   factory AppData.fromJson(Map<String, dynamic> j) => AppData(

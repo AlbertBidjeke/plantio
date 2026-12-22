@@ -2,6 +2,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../bancos.dart';
 import '../format.dart';
 import '../model.dart';
 import '../state.dart';
@@ -32,6 +33,40 @@ Future<void> openRegistrar(BuildContext context, AppState s) async {
   );
   if (resgate == null || !context.mounted) return;
   if (!resgate) return openAporte(context, s);
+  if (abertos.length == 1) return openResgate(context, s, abertos.single);
+  await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => DeQualPage(s)));
+}
+
+/// Na volta do app de um banco: aplicou, resgatou ou só olhou?
+Future<void> perguntaDaVolta(BuildContext context, AppState s, AppBanco banco) async {
+  final abertos = s.carteira!.abertos;
+  final resgate = await showModalBottomSheet<bool>(
+    context: context,
+    backgroundColor: P.creme,
+    isScrollControlled: true,
+    builder: (ctx) => SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('Aplicou agora?', style: Theme.of(ctx).textTheme.titleLarge),
+          const SizedBox(height: 4),
+          Text('Você voltou do app ${banco.nome}.', style: const TextStyle(fontSize: 17, color: P.texto)),
+          const SizedBox(height: 16),
+          _Escolha(Icons.south_west, 'Apliquei', 'Registrar o que coloquei', () => Navigator.pop(ctx, false)),
+          if (abertos.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            _Escolha(Icons.north_east, 'Resgatei', 'Registrar o que tirei', () => Navigator.pop(ctx, true)),
+          ],
+          const SizedBox(height: 12),
+          OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Só olhei')),
+        ]),
+      ),
+    ),
+  );
+  if (resgate == null || !context.mounted) return;
+  if (!resgate) return openAporte(context, s, banco: banco);
+  final dele = [for (final t in abertos) if (tituloDoApp(banco, t)) t];
+  if (dele.length == 1) return openResgate(context, s, dele.single);
   if (abertos.length == 1) return openResgate(context, s, abertos.single);
   await Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => DeQualPage(s)));
 }

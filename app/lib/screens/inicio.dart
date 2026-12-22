@@ -10,6 +10,7 @@ import '../theme.dart';
 import '../widgets.dart';
 import 'ajustes.dart';
 import 'aniversarios.dart';
+import 'bancos.dart';
 import 'conferir.dart';
 import 'consultor.dart';
 import 'copia.dart';
@@ -229,6 +230,7 @@ class InicioPage extends StatelessWidget {
                 else
                   ConferirValores(s, suspeitos),
               ],
+              MeusBancos(s),
               if (focoMetas) ...metasCard() else ...rendaCard(),
               // --- avisos ---
               for (final a in d.aniversarios)

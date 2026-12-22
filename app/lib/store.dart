@@ -111,6 +111,7 @@ class Store {
       aniversarios: [for (final a in (db['aniversarios'] as List?) ?? const []) Aniversario.fromJson(a as Map<String, dynamic>)]
         ..sort((a, b) => a.proximo(today()).compareTo(b.proximo(today()))),
       consultor: db['consultor'] == null ? null : Consultor.fromJson(db['consultor'] as Map<String, dynamic>),
+      bancos: _lerBancos(db['bancos']),
     );
   }
 
@@ -378,6 +379,11 @@ class Store {
         c['ultimo'] = today();
       });
 
+  // ------------------------------------------------------------------ atalhos dos bancos
+
+  /// Os bancos do Início, na ordem. Lista vazia: a pessoa não quer atalhos.
+  Future<void> setBancos(List<AppBanco> bancos) => _change((db) => db['bancos'] = [for (final b in _lerBancos([for (final b in bancos) b.toJson()])!) b.toJson()]);
+
   // ------------------------------------------------------------------ leitura de comprovantes
 
   /// O que as correções da pessoa ensinaram sobre os comprovantes.
@@ -624,6 +630,7 @@ class Store {
       'ultima_copia': copia is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(copia) ? copia : null,
       if (aniversarios.isNotEmpty) 'aniversarios': aniversarios,
       'consultor': ?consultor,
+      if (_lerBancos(raw['bancos']) case final b?) 'bancos': [for (final x in b) x.toJson()],
       if (!leitura.vazio) 'leitura': leitura.toJson(),
     };
   }
@@ -648,6 +655,16 @@ String? _prazo(Object? v) {
   final s = '$v';
   if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(s) || s.compareTo('2090-12') > 0) throw const StoreError('Prazo inválido');
   return s;
+}
+
+/// Atalhos: sai só o que estiver estragado ou repetido.
+List<AppBanco>? _lerBancos(Object? l) {
+  if (l is! List) return null;
+  final vistos = <String>{};
+  return [
+    for (final x in l)
+      if (AppBanco.ler(x) case final b? when vistos.length < AppBanco.max && vistos.add(b.pacote)) b,
+  ];
 }
 
 Map<String, dynamic> _lerConsultor(Map c) {

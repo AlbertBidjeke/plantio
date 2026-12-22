@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
 import '../aprendizado.dart';
+import '../bancos.dart';
 import '../calc.dart';
 import '../carteira.dart';
 import '../comprovante.dart';
@@ -21,9 +22,10 @@ import 'titulo_form.dart';
 typedef Replantio = ({int cents, Titulo de});
 
 /// [lembrete]: aberto pela notificação do mês; repete o último aporte, para só confirmar.
+/// [banco]: a pessoa acabou de voltar do app deste banco; o título dele já vem escolhido.
 /// [lido]: o que foi achado num comprovante; os campos já abrem preenchidos para a pessoa conferir.
-Future<void> openAporte(BuildContext context, AppState s, {int? tituloId, Comprovante? lido, bool lembrete = false}) =>
-    Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => AportePage(s, tituloId: tituloId, lido: lido, lembrete: lembrete)));
+Future<void> openAporte(BuildContext context, AppState s, {int? tituloId, Comprovante? lido, bool lembrete = false, AppBanco? banco}) =>
+    Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => AportePage(s, tituloId: tituloId, lido: lido, lembrete: lembrete, banco: banco)));
 
 class AportePage extends StatefulWidget {
   final AppState s;
@@ -31,7 +33,8 @@ class AportePage extends StatefulWidget {
   final Comprovante? lido;
   final Replantio? replantio;
   final bool lembrete;
-  const AportePage(this.s, {super.key, this.tituloId, this.lido, this.replantio, this.lembrete = false});
+  final AppBanco? banco;
+  const AportePage(this.s, {super.key, this.tituloId, this.lido, this.replantio, this.lembrete = false, this.banco});
   @override
   State<AportePage> createState() => _AportePageState();
 }
@@ -66,6 +69,15 @@ class _AportePageState extends State<AportePage> {
     }
     _ultimo = ultima?.tituloId;
     _titulo = widget.tituloId ?? _ultimo;
+    final banco = widget.banco;
+    final doBanco = {if (banco != null) for (final t in c.abertos) if (abertos.contains(t.id) && tituloDoApp(banco, t)) t.id};
+    if (doBanco.isNotEmpty) {
+      _titulo = doBanco.reduce((a, b) => (datas[b] ?? '').compareTo(datas[a] ?? '') > 0 ? b : a); // o mais recente dele
+    } else if (banco != null) {
+      final emissor = emissorDoApp(banco);
+      if (emissor != null || pareceTesouro(banco)) _titulo = null; // ainda não tem título ali: é um novo
+      _draft.banco.text = emissor ?? '';
+    }
     // já aplicou neste mês: não oferece o mesmo aporte de novo
     if (widget.lembrete && ultima != null && !datas.values.any((x) => x.compareTo(widget.s.data!.hoje.substring(0, 7)) >= 0)) {
       _repete = true;
@@ -81,7 +93,7 @@ class _AportePageState extends State<AportePage> {
       _aberto = _campos();
     }
     // o escolhido vem primeiro, à vista; depois, do aporte mais recente ao mais antigo; os vencidos, no fim
-    int grupo(Titulo t) => t.id == _titulo ? 0 : (t.id == _ultimo ? 1 : (c.vencido(t) ? 3 : 2));
+    int grupo(Titulo t) => t.id == _titulo ? 0 : (t.id == _ultimo || doBanco.contains(t.id) ? 1 : (c.vencido(t) ? 3 : 2));
     _ordem = [...c.abertos]..sort((a, b) {
         final g = grupo(a).compareTo(grupo(b));
         return g != 0 ? g : (datas[b.id] ?? '').compareTo(datas[a.id] ?? '');

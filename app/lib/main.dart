@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'aprendizado.dart';
+import 'bancos.dart';
 import 'config.dart';
 import 'exemplo.dart';
 import 'format.dart';
@@ -211,10 +212,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     await _chegou();
   }
 
-  /// Um comprovante compartilhado ou o toque no lembrete do mês.
+  /// Um comprovante compartilhado, o toque no lembrete do mês ou a volta do app de um banco.
   Future<void> _chegou() async {
     if (widget.bloqueado()) return;
-    if (!await _comprovante()) await _fromReminder();
+    final banco = IdaAoBanco.voltou();
+    if (await _comprovante() || await _fromReminder()) return; // já abriu o aporte: não pergunta também
+    if (banco == null || s.data == null || !mounted || widget.bloqueado() || ModalRoute.of(context)?.isCurrent != true) return;
+    await perguntaDaVolta(context, s, banco);
   }
 
   bool _lendo = false;
@@ -262,9 +266,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     return true;
   }
 
-  Future<void> _fromReminder() async {
-    if (s.data == null) return;
-    if (await Native.openedFromReminder() && mounted) openAporte(context, s, lembrete: true);
+  Future<bool> _fromReminder() async {
+    if (s.data == null || !await Native.openedFromReminder()) return false;
+    if (mounted) openAporte(context, s, lembrete: true);
+    return true;
   }
 
   Future<void> _checkUpdate() async {

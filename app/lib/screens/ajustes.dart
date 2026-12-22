@@ -10,6 +10,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../update.dart';
 import '../widgets.dart';
+import 'bancos.dart';
 import 'consultor.dart';
 import 'copia.dart';
 
@@ -235,6 +236,24 @@ class _AjustesPageState extends State<AjustesPage> {
               onTap: () => openConsultor(context, s).then((_) => mounted ? setState(() {}) : null),
             ),
           ),
+          if (temAtalhos) ...[
+            const SizedBox(height: 16),
+            Box(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                minTileHeight: 72,
+                leading: const Icon(Icons.account_balance_outlined, size: 30, color: P.douradoTexto),
+                title: const Text('Meus bancos'),
+                subtitle: Text(
+                  (s.data!.bancos ?? const []).isEmpty ? 'Ponha no Início o atalho dos seus bancos.' : [for (final b in s.data!.bancos!) b.nome].join(', '),
+                  style: const TextStyle(fontSize: 16),
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => openBancos(context, s).then((_) => mounted ? setState(() {}) : null),
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           const Box(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
