@@ -187,12 +187,13 @@ class Carteira {
   }
 
   /// Quanto guardar por mês para chegar a [alvo] (em dinheiro de hoje) no mês [ym], arredondado para cima. 0: chega só rendendo.
-  double porMesAte(double alvo, String ym) {
-    final n = math.max(1, monthsBetween(hoje.substring(0, 7), ym));
+  /// [espera]: começando daqui a tantos meses, sem guardar nada até lá.
+  double porMesAte(double alvo, String ym, {int espera = 0}) {
+    final n = math.max(1, monthsBetween(hoje.substring(0, 7), ym)), vezes = math.max(1, n - espera);
     final r = avgNetMonthlyRate(), cresce = math.pow(1 + r, n);
     final falta = alvo * math.pow(1 + _inflacaoMes, n) - total().gross * cresce;
     if (falta <= 0) return 0;
-    final v = r.abs() < 1e-9 ? falta / n : falta * r / (cresce - 1);
+    final v = r.abs() < 1e-9 ? falta / vezes : falta * r / (math.pow(1 + r, vezes) - 1);
     return (v / 10).ceil() * 10.0;
   }
 
@@ -215,6 +216,16 @@ class Carteira {
     final precisa = porMesAte(total, prazo), falta = precisa - guarda;
     if (falta < math.max(50, precisa * 0.1)) return null;
     return (media: guarda, falta: (falta / 10).ceil() * 10.0, prazo: prazo, chega: mesQueChega(total, guarda));
+  }
+
+  /// O que o plano com data pede neste mês e nos próximos 11 (AAAA-MM: valor), para o lembrete. Cada um já conta que nada
+  /// foi guardado até lá: quando a pessoa registra algo, a lista é refeita. Vazio: sem data, ou o plano não pede mais nada.
+  Map<String, double> planoPorMes() {
+    final p = d.pessoa, mes = hoje.substring(0, 7), prazo = p.planoPrazo;
+    if (p.objetivo == 'metas' || prazo == null || prazo.compareTo(mes) <= 0) return const {};
+    final (:total, :feito) = plano();
+    if (total == null || feito >= 1 || porMesAte(total, prazo) <= 0) return const {};
+    return {for (var k = 0; k < math.min(12, monthsBetween(mes, prazo)); k++) addMonths(mes, k): porMesAte(total, prazo, espera: k)};
   }
 
   /// Aplicado menos resgatado em cada um dos últimos [n] meses (o atual por último).

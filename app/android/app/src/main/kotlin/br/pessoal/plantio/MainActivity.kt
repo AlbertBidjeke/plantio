@@ -63,6 +63,7 @@ class MainActivity : FlutterFragmentActivity() {
                         val on = call.argument<Boolean>("on") == true
                         val day = call.argument<Int>("day") ?: 5
                         Reminder.setDone(this, call.argument<String>("feito"))
+                        Reminder.setAmounts(this, call.argument<Map<String, Any?>>("valores") ?: emptyMap())
                         when {
                             !on -> { Reminder.set(this, false, day); result.success(false) }
                             notifGranted() -> { Reminder.set(this, true, day); result.success(true) }

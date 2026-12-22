@@ -162,12 +162,6 @@ class AppState extends ChangeNotifier {
   /// Lembrete e vencimentos no celular, refeitos sempre que os dados mudam.
   void _syncPhone() {
     final d = data!, c = carteira!;
-    final p = d.pessoa;
-    String? doneMonth;
-    for (final m in d.movs) {
-      if (m.tipo == 'aplicacao' && (doneMonth == null || m.data.substring(0, 7).compareTo(doneMonth) > 0)) doneMonth = m.data.substring(0, 7);
-    }
-    Native.setReminder(on: p.lembreteAtivo, day: p.diaLembrete, doneMonth: doneMonth).ignore();
     Native.setBirthdays([
       for (final a in d.aniversarios)
         if (a.lembrar) {'id': a.id, 'dia': a.dia, 'nome': a.nome},
@@ -177,11 +171,24 @@ class AppState extends ChangeNotifier {
         if (t.vencimento != null && t.vencimento!.compareTo(d.hoje) >= 0 && c.snapOf(t).gross > 0.005)
           {'id': t.id, 'data': t.vencimento, 'nome': t.nome},
     ]).ignore();
-    avisaJuros();
+    avisaValores();
   }
 
-  /// Os avisos de juros, refeitos também quando a pessoa esconde ou mostra os valores.
-  void avisaJuros() => Native.setInterest(avisosDeJuros()).ignore();
+  /// Os avisos que podem levar valores (o lembrete do mês e os juros), refeitos também quando a pessoa esconde ou mostra os valores.
+  void avisaValores() {
+    final d = data;
+    if (d == null) return;
+    String? doneMonth;
+    for (final m in d.movs) {
+      if (m.tipo == 'aplicacao' && (doneMonth == null || m.data.substring(0, 7).compareTo(doneMonth) > 0)) doneMonth = m.data.substring(0, 7);
+    }
+    Native.setReminder(on: d.pessoa.lembreteAtivo, day: d.pessoa.diaLembrete, doneMonth: doneMonth, amounts: valoresDoLembrete()).ignore();
+    Native.setInterest(avisosDeJuros()).ignore();
+  }
+
+  /// Quanto o plano pede em cada mês (AAAA-MM: "R\$ 1.200"). Vazio com os valores escondidos: o lembrete vai sem o valor.
+  Map<String, String> valoresDoLembrete() =>
+      discreet.value ? const {} : {for (final MapEntry(key: mes, value: v) in (carteira?.planoPorMes() ?? const <String, double>{}).entries) mes: money0(v)};
 
   List<Map<String, Object?>> avisosDeJuros() => [
         for (final (t, data, valor) in carteira?.jurosParaAvisar() ?? const <(Titulo, String, double)>[])

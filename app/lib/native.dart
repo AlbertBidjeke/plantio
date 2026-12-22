@@ -26,10 +26,11 @@ class Native {
 
   /// Agenda (ou cancela) o lembrete mensal no dia escolhido, às 9h.
   /// [doneMonth] (AAAA-MM): último mês com aplicação; nesse mês o lembrete não toca.
+  /// [amounts] (AAAA-MM: valor): quanto o plano pede em cada mês. Com o valor, o lembrete não aparece na tela bloqueada.
   /// Devolve false se o Android não deixou mostrar notificações.
-  static Future<bool> setReminder({required bool on, required int day, String? doneMonth}) async {
+  static Future<bool> setReminder({required bool on, required int day, String? doneMonth, Map<String, String> amounts = const {}}) async {
     if (!available) return false;
-    return await _ch.invokeMethod<bool>('setReminder', {'on': on, 'day': day, 'feito': doneMonth}) ?? false;
+    return await _ch.invokeMethod<bool>('setReminder', {'on': on, 'day': day, 'feito': doneMonth, 'valores': amounts}) ?? false;
   }
 
   /// O app foi aberto pela notificação do lembrete? (consome o aviso)

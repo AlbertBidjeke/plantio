@@ -1,6 +1,8 @@
 // Meu plano: a pessoa diz só o que já sabe (o total que quer juntar ou a renda por mês) e o app calcula o resto,
 // já descontando a alta dos preços.
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:material_ui/material_ui.dart';
 
@@ -149,6 +151,59 @@ class PlanoCampos extends StatelessWidget {
   }
 }
 
+/// Um mês e um ano daqui para a frente. Devolve AAAA-MM.
+class EscolheMes extends StatefulWidget {
+  final String hoje, inicial; // AAAA-MM
+  const EscolheMes({super.key, required this.hoje, required this.inicial});
+  @override
+  State<EscolheMes> createState() => _EscolheMesState();
+}
+
+class _EscolheMesState extends State<EscolheMes> {
+  late int _mes = int.parse(widget.inicial.substring(5, 7));
+  late int _ano = int.parse(widget.inicial.substring(0, 4));
+
+  @override
+  Widget build(BuildContext context) {
+    final este = int.parse(widget.hoje.substring(0, 4));
+    final ym = '$_ano-${_mes.toString().padLeft(2, '0')}';
+    final passou = ym.compareTo(widget.hoje) <= 0;
+    return AlertDialog(
+      scrollable: true,
+      title: const Text('Quando quer chegar lá?'),
+      content: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        const SizedBox(height: 8),
+        DropdownButtonFormField<int>(
+          key: const ValueKey('mes'),
+          isExpanded: true,
+          initialValue: _mes,
+          decoration: const InputDecoration(labelText: 'Mês'),
+          items: [for (var m = 1; m <= 12; m++) DropdownMenuItem(value: m, child: Text(monthName('2000-${m.toString().padLeft(2, '0')}'), style: const TextStyle(fontSize: 18)))],
+          onChanged: (v) => setState(() => _mes = v!),
+        ),
+        const SizedBox(height: 16),
+        DropdownButtonFormField<int>(
+          key: const ValueKey('ano'),
+          isExpanded: true,
+          initialValue: _ano,
+          decoration: const InputDecoration(labelText: 'Ano'),
+          items: [for (var a = este; a <= math.max(este + 40, _ano); a++) DropdownMenuItem(value: a, child: Text('$a', style: const TextStyle(fontSize: 18)))],
+          onChanged: (v) => setState(() => _ano = v!),
+        ),
+        if (passou) const Padding(padding: EdgeInsets.only(top: 10), child: Text('Escolha um mês daqui para a frente.', style: TextStyle(fontSize: 16, color: P.vermelho))),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+        FilledButton(
+          style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
+          onPressed: passou ? null : () => Navigator.pop(context, ym),
+          child: const Text('Usar esta data'),
+        ),
+      ],
+    );
+  }
+}
+
 class PlanoPage extends StatefulWidget {
   final AppState s;
   const PlanoPage(this.s, {super.key});
@@ -159,7 +214,7 @@ class PlanoPage extends StatefulWidget {
 class _PlanoPageState extends State<PlanoPage> {
   AppState get s => widget.s;
   late final _d = PlanoDraft.de(s.data!.pessoa, s.data!.hoje);
-  late final String? _prazoSalvo = _d.prazo;
+  late String? _outra = _prazos().containsKey(_d.prazo) ? null : _d.prazo; // o mês que a pessoa escolheu, fora dos atalhos
   late final List<Object?> _inicio = _estado();
   bool _busy = false;
   String? _error;
@@ -198,6 +253,18 @@ class _PlanoPageState extends State<PlanoPage> {
         selected: _d.prazo == ym,
         onSelected: (_) => setState(() => _d.prazo = ym),
       );
+
+  Map<String, String> _prazos() => {for (final a in const [2, 5, 10, 15, 20]) addMonths(s.data!.hoje.substring(0, 7), 12 * a): '$a anos'};
+
+  Future<void> _escolheData() async {
+    final mes = s.data!.hoje.substring(0, 7);
+    final ym = await showDialog<String>(context: context, builder: (_) => EscolheMes(hoje: mes, inicial: _outra ?? _d.prazo ?? addMonths(mes, 12)));
+    if (ym == null || !mounted) return;
+    setState(() {
+      _d.prazo = ym;
+      _outra = _prazos().containsKey(ym) ? null : ym;
+    });
+  }
 
   /// A resposta, viva enquanto a pessoa mexe nos campos.
   Widget? _resposta() {
@@ -239,8 +306,6 @@ class _PlanoPageState extends State<PlanoPage> {
   @override
   Widget build(BuildContext context) {
     final titulo = Theme.of(context).textTheme.titleLarge;
-    final mes = s.data!.hoje.substring(0, 7);
-    final prazos = {for (final a in const [5, 10, 15, 20]) addMonths(mes, 12 * a): '$a anos'};
     return SairSemSalvar(
       ocupado: _busy,
       mudou: () => !listEquals(_estado(), _inicio),
@@ -258,8 +323,14 @@ class _PlanoPageState extends State<PlanoPage> {
               const SizedBox(height: 10),
               Wrap(spacing: 8, runSpacing: 8, children: [
                 _prazo(null, 'Sem data'),
-                if (_prazoSalvo case final p? when !prazos.containsKey(p)) _prazo(p, 'Até ${monthShort(p)}'),
-                for (final MapEntry(key: ym, value: t) in prazos.entries) _prazo(ym, t),
+                for (final MapEntry(key: ym, value: t) in _prazos().entries) _prazo(ym, t),
+                ChoiceChip(
+                  avatar: const Icon(Icons.edit_calendar_outlined, size: 20, color: P.marinho),
+                  showCheckmark: false,
+                  label: Text(_outra == null ? 'Escolher a data' : 'Até ${monthLong(_outra!)}', style: const TextStyle(fontSize: 17)),
+                  selected: _outra != null && _d.prazo == _outra,
+                  onSelected: (_) => _escolheData(),
+                ),
               ]),
               if (resposta != null) ...[
                 const SizedBox(height: 24),

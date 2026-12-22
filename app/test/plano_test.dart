@@ -9,6 +9,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:plantio/calc.dart';
 import 'package:plantio/dates.dart';
+import 'package:plantio/format.dart' show discreet;
 import 'package:plantio/screens/boas_vindas.dart';
 import 'package:plantio/screens/inicio.dart';
 import 'package:plantio/screens/metas_page.dart';
@@ -219,6 +220,45 @@ void main() {
     });
   }
 
+  for (final (largura, letra) in [(400.0, 1.0), (320.0, 1.6)]) {
+    testWidgets('escolhe qualquer mês e ano; um mês que já passou não vale (tela $largura, letra $letra)', (t) async {
+      final s = (await t.runAsync(() => abre()))!;
+      await t.runAsync(() => s.run(() => s.store.setPlano(totalCents: 1000000_00)));
+      Future<void> escolhe(String campo, String valor) async {
+        await t.tap(find.byKey(ValueKey(campo)));
+        await t.pumpAndSettle();
+        await t.scrollUntilVisible(find.text(valor).last, 60, scrollable: find.byType(Scrollable).last);
+        await t.tap(find.text(valor).last);
+        await t.pumpAndSettle();
+      }
+
+      await tela(t, s, () => PlanoPage(s), largura: largura, letra: letra);
+      await toca(t, 'Escolher a data');
+      expect(t.takeException(), isNull);
+      await escolhe('ano', '2026');
+      expect(find.text('Escolha um mês daqui para a frente.'), findsOneWidget);
+      expect(t.widget<FilledButton>(find.widgetWithText(FilledButton, 'Usar esta data')).onPressed, isNull);
+      await escolhe('ano', '2034');
+      await escolhe('mes', 'março');
+      expect(t.takeException(), isNull);
+      await t.tap(find.text('Usar esta data'));
+      await t.pumpAndSettle();
+      expect(find.text('Até março de 2034'), findsOneWidget);
+      expect(t.takeException(), isNull);
+      await toca(t, 'Salvar meu plano');
+      expect(s.data!.pessoa.planoPrazo, '2034-03');
+      // reabre com a data dela; o atalho troca e a data escolhida continua à mão
+      await tela(t, s, () => PlanoPage(s), largura: largura, letra: letra);
+      await toca(t, '2 anos');
+      await toca(t, 'Até março de 2034');
+      await t.tap(find.text('Cancelar'));
+      await t.pumpAndSettle();
+      await toca(t, 'Salvar meu plano');
+      expect(s.data!.pessoa.planoPrazo, '2028-12');
+      expect(t.takeException(), isNull);
+    });
+  }
+
   testWidgets('quem já chegou, quem perdeu a data e quem sai sem salvar', (t) async {
     final s = (await t.runAsync(() => abre()))!;
     await t.runAsync(() => s.run(() => s.store.setPlano(totalCents: 100000_00)));
@@ -388,5 +428,63 @@ void main() {
         expect(t.takeException(), isNull);
       });
     }
+  });
+
+  group('lembrete com o valor do mês', () {
+    String limpo(String x) => x.replaceAll(RegExp(r'\s'), ' ');
+
+    test('diz o mesmo valor da tela e, nos meses seguintes, conta que nada foi guardado', () async {
+      final s = await abre();
+      expect(s.valoresDoLembrete(), isEmpty); // plano sem data
+      await s.run(() => s.store.setPlano(totalCents: 1000000_00, prazo: '2036-12'));
+      final c = s.carteira!, v = c.planoPorMes();
+      expect((v.length, v.keys.first, v.keys.last), (12, '2026-12', '2027-11'));
+      expect(v['2026-12'], c.porMesAte(1000000, '2036-12'));
+      expect(limpo(s.valoresDoLembrete()['2026-12']!), startsWith('R\$ '));
+      // guardando o valor de abril só a partir de abril, chega na data
+      final r = c.avgNetMonthlyRate(), i = math.pow(1 + ipca12m(c.d.ipca), 1 / 12) - 1;
+      double fim(double porMes) {
+        var x = c.total().gross;
+        for (var k = 0; k < 120; k++) {
+          x = x * (1 + r) + (k >= 4 ? porMes : 0);
+        }
+        return x;
+      }
+
+      final precisa = 1000000 * math.pow(1 + i, 120);
+      expect(fim(v['2027-04']!), greaterThanOrEqualTo(precisa));
+      expect(fim(v['2027-04']! - 10), lessThan(precisa));
+      // perto do fim, só os meses que faltam
+      await s.run(() => s.store.setPlano(totalCents: 1000000_00, prazo: '2027-03'));
+      expect(s.valoresDoLembrete().keys, ['2026-12', '2027-01', '2027-02']);
+    });
+
+    test('sem valor quando está escondido, quando já chegou e depois de apagar tudo', () async {
+      final chamadas = <MethodCall>[];
+      final canal = TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+      canal.setMockMethodCallHandler(const MethodChannel('plantio/native'), (c) async {
+        chamadas.add(c);
+        return null;
+      });
+      addTearDown(() => canal.setMockMethodCallHandler(const MethodChannel('plantio/native'), null));
+      Map ultimo() => chamadas.where((c) => c.method == 'setReminder').last.arguments as Map;
+      final s = await abre();
+      await s.run(() => s.store.setPlano(totalCents: 1000000_00, prazo: '2036-12'));
+      expect(ultimo()['valores'], hasLength(12));
+      discreet.value = true;
+      addTearDown(() => discreet.value = false);
+      s.avisaValores();
+      expect(ultimo()['valores'], isEmpty);
+      expect(ultimo()['day'], 5);
+      discreet.value = false;
+      await s.run(() => s.store.setPlano(totalCents: 100000_00, prazo: '2036-12'));
+      expect(ultimo()['valores'], isEmpty);
+      await s.run(() => s.store.setPlano(totalCents: 1000000_00, prazo: '2036-12'));
+      await s.eraseAll();
+      expect(ultimo()['on'], false);
+      expect(ultimo()['valores'], isEmpty);
+      s.avisaValores(); // sem dados, não faz nada
+      expect(ultimo()['on'], false);
+    });
   });
 }

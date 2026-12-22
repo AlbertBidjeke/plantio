@@ -9,11 +9,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import java.time.ZonedDateTime
+import java.util.Locale
+import org.json.JSONObject
 
 /**
  * Lembrete mensal do aporte: uma notificação no dia escolhido, às 9h. Tocar nela abre a tela de registrar.
  * Funciona sem servidor: o Android guarda o alarme e o refaz depois de reiniciar o celular.
  * No mês em que a pessoa já aplicou, o lembrete fica quieto.
+ * Se o plano tem data, ele diz quanto guardar no mês; com o valor, não aparece na tela bloqueada.
  */
 object Reminder {
     const val ACTION = "br.pessoal.plantio.LEMBRETE_APORTE"
@@ -32,9 +35,22 @@ object Reminder {
 
     /** Último mês (AAAA-MM) com aplicação: nesse mês o lembrete fica quieto. */
     fun setDone(ctx: Context, month: String?) = prefs(ctx).edit().putString("feito", month).apply()
-    fun doneThisMonth(ctx: Context): Boolean {
-        val now = ZonedDateTime.now()
-        return prefs(ctx).getString("feito", null) == "%04d-%02d".format(now.year, now.monthValue)
+    fun doneThisMonth(ctx: Context) = prefs(ctx).getString("feito", null) == thisMonth()
+
+    // sem o idioma do celular: em alguns, os números sairiam com outros algarismos
+    private fun thisMonth() = ZonedDateTime.now().let { "%04d-%02d".format(Locale.ROOT, it.year, it.monthValue) }
+
+    /** Quanto o plano pede em cada mês (AAAA-MM: "R$ 1.200"), calculado pelo app. Vazio apaga os valores antigos. */
+    fun setAmounts(ctx: Context, amounts: Map<String, Any?>) {
+        val o = JSONObject()
+        for ((month, v) in amounts) if (v is String && v.isNotBlank()) o.put(month, v.take(30))
+        prefs(ctx).edit().putString("valores", o.toString()).apply()
+    }
+
+    private fun amountNow(ctx: Context): String? = try {
+        JSONObject(prefs(ctx).getString("valores", null) ?: "{}").optString(thisMonth()).ifBlank { null }
+    } catch (_: Exception) {
+        null
     }
 
     fun set(ctx: Context, on: Boolean, day: Int) {
@@ -70,16 +86,19 @@ object Reminder {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // Sem valores na notificação: a tela bloqueada não mostra quanto a pessoa tem.
-        val n = Notification.Builder(ctx, CHANNEL)
+        val amount = amountNow(ctx)
+        val text = if (amount == null) "Toque para confirmar o que você aplicou."
+        else "Seu plano pede $amount neste mês. Toque para registrar o que você aplicar."
+        val b = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_plantio)
             .setColor(0xFF0F2340.toInt())
             .setContentTitle("Hora de plantar: aporte de $month")
-            .setContentText("Toque para confirmar o que você aplicou.")
+            .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setContentIntent(open)
             .setAutoCancel(true)
-            .build()
-        nm.notify(11, n)
+        if (amount != null) b.setVisibility(Notification.VISIBILITY_SECRET) // tem valor: nada na tela bloqueada
+        nm.notify(11, b.build())
     }
 }
 

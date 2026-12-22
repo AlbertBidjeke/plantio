@@ -153,7 +153,13 @@ class _AjustesPageState extends State<AjustesPage> {
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('Lembrete do aporte', style: TextStyle(fontSize: 18)),
-                subtitle: const Text('Uma notificação por mês, sem valores. Não toca no mês em que você já aplicou.', style: TextStyle(fontSize: 15)),
+                subtitle: Discreet(
+                  builder: (_) => Text(
+                    '${s.valoresDoLembrete().isNotEmpty ? 'Uma vez por mês, diz quanto seu plano pede. O valor não aparece com a tela bloqueada.' : 'Uma notificação por mês, sem valores.${p.objetivo != 'metas' && p.planoPrazo == null ? ' Com uma data no seu plano, ela diz quanto guardar.' : ''}'}'
+                    ' Não toca no mês em que você já aplicou.',
+                    style: const TextStyle(fontSize: 15),
+                  ),
+                ),
                 value: p.lembreteAtivo,
                 onChanged: (v) => _save(() => s.store.updateMe(reminderOn: v)),
               ),
