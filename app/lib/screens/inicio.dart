@@ -9,6 +9,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ajustes.dart';
+import 'aniversarios.dart';
 import 'conferir.dart';
 import 'copia.dart';
 import 'titulo_page.dart';
@@ -50,9 +51,13 @@ class InicioPage extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                // com letra grande, o valor desce para a linha de baixo
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 12,
                   children: [
-                    Expanded(child: Text('Renda que você quer', style: Theme.of(context).textTheme.titleLarge)),
+                    Text('Renda que você quer', style: Theme.of(context).textTheme.titleLarge),
                     Text(
                       '${money0(alvo, always: true)}/mês',
                       style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
@@ -135,16 +140,25 @@ class InicioPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(_hello(), style: const TextStyle(fontSize: 16, color: P.apagado)),
-                        Text(d.pessoa.nome, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.ellipsis),
+                        // só o primeiro nome, para caber ao lado dos três botões
+                        FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.centerLeft, child: Text(d.pessoa.nome.split(' ').first, style: Theme.of(context).textTheme.headlineSmall)),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  _RoundButton(
+                    icon: Icons.card_giftcard,
+                    tooltip: 'Aniversários e presentes',
+                    aviso: d.aniversarios.any((a) => daysBetween(d.hoje, a.proximo(d.hoje)) <= 7),
+                    onTap: () => openAniversarios(context, s),
+                  ),
+                  const SizedBox(width: 6),
                   _RoundButton(
                     icon: discreet.value ? Icons.visibility_off_outlined : Icons.visibility_outlined,
                     tooltip: discreet.value ? 'Mostrar valores' : 'Esconder valores',
                     onTap: () => discreet.value = !discreet.value,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 6),
                   _RoundButton(
                     icon: Icons.settings_outlined,
                     tooltip: 'Ajustes',
@@ -183,6 +197,7 @@ class InicioPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
+                          flex: 3,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -194,10 +209,10 @@ class InicioPage extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Text(
-                          'já descontado\no imposto',
-                          textAlign: TextAlign.right,
-                          style: TextStyle(fontSize: 14, color: P.azulClaro),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          flex: 2,
+                          child: Text('já descontado\no imposto', textAlign: TextAlign.right, style: TextStyle(fontSize: 14, color: P.azulClaro)),
                         ),
                       ],
                     ),
@@ -214,6 +229,17 @@ class InicioPage extends StatelessWidget {
               ],
               if (focoMetas) ...metasCard() else ...rendaCard(),
               // --- avisos ---
+              for (final a in d.aniversarios)
+                if (daysBetween(d.hoje, a.proximo(d.hoje)) <= 7) ...[
+                  const SizedBox(height: 16),
+                  Notice(
+                    icon: Icons.cake_outlined,
+                    title: 'Aniversário de ${a.nome}',
+                    text: '${diaMesBr(a.dia)}: ${quandoE(a.proximo(d.hoje), d.hoje)}.',
+                    action: a.proximo(d.hoje) == d.hoje ? 'Dar parabéns' : 'Ver aniversários e presentes',
+                    onAction: () => a.proximo(d.hoje) == d.hoje ? darParabens(context, a) : openAniversarios(context, s),
+                  ),
+                ],
               for (final t in vencendo) ...[
                 const SizedBox(height: 16),
                 Notice(
@@ -315,7 +341,8 @@ class _RoundButton extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
-  const _RoundButton({required this.icon, required this.tooltip, required this.onTap});
+  final bool aviso; // uma bolinha dourada: há algo para ver
+  const _RoundButton({required this.icon, required this.tooltip, required this.onTap, this.aviso = false});
   @override
   Widget build(BuildContext context) => Tooltip(
     message: tooltip,
@@ -325,7 +352,11 @@ class _RoundButton extends StatelessWidget {
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: onTap,
-        child: SizedBox(width: 52, height: 52, child: Icon(icon, color: P.marinho, size: 26)),
+        child: SizedBox(
+          width: 48,
+          height: 48,
+          child: Badge(isLabelVisible: aviso, backgroundColor: P.dourado, smallSize: 12, alignment: const Alignment(0.55, -0.55), child: Center(child: Icon(icon, color: P.marinho, size: 25))),
+        ),
       ),
     ),
   );

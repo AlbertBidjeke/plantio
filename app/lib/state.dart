@@ -58,6 +58,9 @@ class AppState extends ChangeNotifier {
   Future<void> load() async {
     error = null;
     if (!hasProfile) return;
+    try {
+      await store.renovaPresentes();
+    } catch (_) {/* sem espaço para gravar: tenta na próxima abertura */}
     _rebuild();
     notifyListeners();
     await refreshRates();
@@ -159,6 +162,10 @@ class AppState extends ChangeNotifier {
       if (m.tipo == 'aplicacao' && (doneMonth == null || m.data.substring(0, 7).compareTo(doneMonth) > 0)) doneMonth = m.data.substring(0, 7);
     }
     Native.setReminder(on: p.lembreteAtivo, day: p.diaLembrete, doneMonth: doneMonth).ignore();
+    Native.setBirthdays([
+      for (final a in d.aniversarios)
+        if (a.lembrar) {'id': a.id, 'dia': a.dia, 'nome': a.nome},
+    ]).ignore();
     Native.setMaturities([
       for (final t in d.titulos)
         if (t.vencimento != null && t.vencimento!.compareTo(d.hoje) >= 0 && c.snapOf(t).gross > 0.005)

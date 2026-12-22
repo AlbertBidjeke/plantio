@@ -148,6 +148,31 @@ class Meta {
   factory Meta.fromJson(Map<String, dynamic> j) => Meta(j['id'] as int, j['nome'] as String, (j['alvo_centavos'] as num).toInt(), j['prazo'] as String?, j['conferido'] == true);
 }
 
+/// Aniversário de uma pessoa querida. Só o dia e o mês: a idade não interessa ao app.
+class Aniversario {
+  final int id;
+  final String nome, dia; // MM-DD
+  final bool lembrar;
+  final int? presenteCents, metaId; // a meta criada para o presente
+  const Aniversario(this.id, this.nome, this.dia, {this.lembrar = true, this.presenteCents, this.metaId});
+  factory Aniversario.fromJson(Map<String, dynamic> j) => Aniversario(j['id'] as int, j['nome'] as String, j['dia'] as String,
+      lembrar: j['lembrar'] == true, presenteCents: (j['presente_centavos'] as num?)?.toInt(), metaId: j['meta_id'] as int?);
+
+  /// O próximo aniversário a partir de [hoje] (hoje, se for o dia), em AAAA-MM-DD.
+  String proximo(String hoje) => proximoAniversario(dia, hoje);
+}
+
+/// 29 de fevereiro é lembrado no dia 28 nos anos que não têm o 29.
+String proximoAniversario(String dia, String hoje) {
+  String em(int ano) {
+    final bissexto = ano % 4 == 0 && (ano % 100 != 0 || ano % 400 == 0);
+    return '${ano.toString().padLeft(4, '0')}-${dia == '02-29' && !bissexto ? '02-28' : dia}';
+  }
+
+  final ano = int.parse(hoje.substring(0, 4)), d = em(ano);
+  return d.compareTo(hoje) >= 0 ? d : em(ano + 1);
+}
+
 /// Selic de um dia útil (% ao dia).
 class SelicDay {
   final String date;
@@ -164,6 +189,7 @@ class AppData {
   final List<Meta> metas;
   final List<SelicDay> selic;
   final Map<String, double> ipca; // AAAA-MM -> % no mês
+  final List<Aniversario> aniversarios;
   const AppData({
     required this.hoje,
     required this.pessoa,
@@ -172,6 +198,7 @@ class AppData {
     required this.metas,
     required this.selic,
     required this.ipca,
+    this.aniversarios = const [],
   });
 
   factory AppData.fromJson(Map<String, dynamic> j) => AppData(

@@ -26,7 +26,7 @@ class Store {
   static const dayCopy = 'plantio.copia-do-dia.json'; // o arquivo como estava no começo do dia
   static const broken = 'plantio.estragado.json'; // guardado antes de começar do zero, nunca apagado sozinho
   static const schema = 1;
-  static const maxTitulos = 300, maxMovs = 5000, maxMetas = 50;
+  static const maxTitulos = 300, maxMovs = 5000, maxMetas = 50, maxAniversarios = 100;
 
   final Storage storage;
   final String Function() today;
@@ -108,6 +108,8 @@ class Store {
       metas: [for (final m in db['metas'] as List) Meta.fromJson(m as Map<String, dynamic>)],
       selic: selic,
       ipca: ipca,
+      aniversarios: [for (final a in (db['aniversarios'] as List?) ?? const []) Aniversario.fromJson(a as Map<String, dynamic>)]
+        ..sort((a, b) => a.proximo(today()).compareTo(b.proximo(today()))),
     );
   }
 
@@ -237,6 +239,10 @@ class Store {
           ..['alvo_centavos'] = alvo
           ..['prazo'] = prazo
           ..['conferido'] = true;
+        // a meta de um presente: o valor novo também vale para os próximos anos
+        for (final a in (db['aniversarios'] as List?) ?? const []) {
+          if ((a as Map)['meta_id'] == id) a['presente_centavos'] = alvo;
+        }
         saved = id;
         return;
       }
@@ -249,13 +255,94 @@ class Store {
 
   /// Os títulos continuam, só deixam de contar para a meta.
   Future<void> deleteMeta(int id) => _change((db) {
-        final metas = db['metas'] as List;
-        if (!metas.any((m) => (m as Map)['id'] == id)) throw const StoreError('Meta não encontrada');
-        metas.removeWhere((m) => (m as Map)['id'] == id);
-        for (final t in db['titulos'] as List) {
-          if ((t as Map)['meta_id'] == id) t['meta_id'] = null;
-        }
+        if (!(db['metas'] as List).any((m) => (m as Map)['id'] == id)) throw const StoreError('Meta não encontrada');
+        _tiraMeta(db, id);
       });
+
+  static void _tiraMeta(Map<String, dynamic> db, int id) {
+    (db['metas'] as List).removeWhere((m) => (m as Map)['id'] == id);
+    for (final t in db['titulos'] as List) {
+      if ((t as Map)['meta_id'] == id) t['meta_id'] = null;
+    }
+    for (final a in (db['aniversarios'] as List?) ?? const []) {
+      if ((a as Map)['meta_id'] == id) {
+        a['meta_id'] = null;
+        a['presente_centavos'] = null; // sem a meta, não a cria de novo no ano que vem
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ aniversários
+
+  /// Cria ou muda um aniversário. Com [presenteCents], cria (ou atualiza) a meta do presente, para o mês do próximo
+  /// aniversário; sem ele, a meta sai e os títulos ligados a ela continuam na carteira.
+  Future<int> saveAniversario({int? id, required String nome, required String dia, bool lembrar = true, int? presenteCents}) async {
+    late int salvo;
+    await _change((db) {
+      final n = _texto(nome, 1, 40, 'nome'), d = _diaMes(dia);
+      final valor = presenteCents == null ? null : _inteiro(presenteCents, 100, 10000000000, 'valor do presente');
+      final lista = (db['aniversarios'] ??= <Map<String, dynamic>>[]) as List;
+      Map<String, dynamic>? a;
+      if (id != null) {
+        a = lista.cast<Map<String, dynamic>>().where((x) => x['id'] == id).firstOrNull;
+        if (a == null) throw const StoreError('Aniversário não encontrado');
+      } else {
+        if (lista.length >= maxAniversarios) throw const StoreError('Limite de aniversários atingido');
+        a = {'id': _nextId(db), 'meta_id': null};
+        lista.add(a);
+      }
+      a
+        ..['nome'] = n
+        ..['dia'] = d
+        ..['lembrar'] = lembrar;
+      final metaId = a['meta_id'] as int?;
+      if (valor == null) {
+        if (metaId != null) _tiraMeta(db, metaId);
+      } else {
+        final metas = db['metas'] as List;
+        var m = metas.cast<Map<String, dynamic>>().where((x) => x['id'] == metaId).firstOrNull;
+        if (m == null) {
+          if (metas.length >= maxMetas) throw const StoreError('Limite de metas atingido');
+          m = {'id': _nextId(db)};
+          metas.add(m);
+          a['meta_id'] = m['id'];
+        }
+        m
+          ..['nome'] = nomeDoPresente(n)
+          ..['alvo_centavos'] = valor
+          ..['prazo'] = proximoAniversario(d, today()).substring(0, 7)
+          ..['conferido'] = true;
+      }
+      a['presente_centavos'] = valor;
+      salvo = a['id'] as int;
+    });
+    return salvo;
+  }
+
+  Future<void> deleteAniversario(int id) => _change((db) {
+        final lista = (db['aniversarios'] as List?) ?? const [];
+        final a = lista.cast<Map<String, dynamic>>().where((x) => x['id'] == id).firstOrNull;
+        if (a == null) throw const StoreError('Aniversário não encontrado');
+        if (a['meta_id'] != null) _tiraMeta(db, a['meta_id'] as int);
+        lista.remove(a);
+      });
+
+  /// Passou o aniversário: a meta do presente vai sozinha para o ano que vem. Só grava se algo mudou.
+  Future<void> renovaPresentes() async {
+    Map<int, String> novos(Map<String, dynamic> db) => {
+          for (final a in (db['aniversarios'] as List?) ?? const [])
+            if ((a as Map)['meta_id'] != null) a['meta_id'] as int: proximoAniversario(a['dia'] as String, today()).substring(0, 7),
+        };
+    if (_db == null) return;
+    final prazos = novos(_db!);
+    if (!(_db!['metas'] as List).any((m) => prazos.containsKey((m as Map)['id']) && m['prazo'] != prazos[m['id']])) return;
+    await _change((db) {
+      for (final m in db['metas'] as List) {
+        final p = prazos[(m as Map)['id']];
+        if (p != null) m['prazo'] = p;
+      }
+    });
+  }
 
   // ------------------------------------------------------------------ leitura de comprovantes
 
@@ -448,6 +535,25 @@ class Store {
     for (final t in tituloIds) {
       if (!movs.any((m) => m['titulo_id'] == t && m['tipo'] == 'aplicacao')) throw const StoreError('A cópia está incompleta ou estragada.');
     }
+    final aniversarios = <Map<String, dynamic>>[];
+    final brutos = raw['aniversarios'];
+    final comMeta = <int>{};
+    for (final x in brutos is List ? brutos.take(maxAniversarios) : const []) {
+      // um aniversário estragado não impede de abrir os investimentos: só ele sai
+      try {
+        final a = x as Map;
+        final meta = a['meta_id'];
+        final ligada = meta is int && metaIds.contains(meta) && comMeta.add(meta);
+        aniversarios.add({
+          'nome': _texto(a['nome'], 1, 40, 'nome'),
+          'dia': _diaMes(a['dia']),
+          'lembrar': a['lembrar'] == true,
+          'meta_id': ligada ? meta : null,
+          'presente_centavos': ligada ? metas.firstWhere((m) => m['id'] == meta)['alvo_centavos'] : null,
+          'id': id(a['id']),
+        });
+      } catch (_) {/* ignora este */}
+    }
     final maior = ids.fold(0, (a, b) => a > b ? a : b);
     final guardado = raw['proximo_id'];
     final copia = raw['ultima_copia'];
@@ -460,6 +566,7 @@ class Store {
       'metas': metas,
       'proximo_id': keepIds && guardado is int && guardado > maior ? guardado : maior + 1,
       'ultima_copia': copia is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(copia) ? copia : null,
+      if (aniversarios.isNotEmpty) 'aniversarios': aniversarios,
       if (!leitura.vazio) 'leitura': leitura.toJson(),
     };
   }
@@ -483,6 +590,20 @@ String? _prazo(Object? v) {
   if (v == null || v == '') return null;
   final s = '$v';
   if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(s) || s.compareTo('2090-12') > 0) throw const StoreError('Prazo inválido');
+  return s;
+}
+
+String nomeDoPresente(String pessoa) => 'Presente: $pessoa';
+
+/// "MM-DD" de um dia que existe (29 de fevereiro vale).
+String _diaMes(Object? v) {
+  final s = '${v ?? ''}';
+  if (!RegExp(r'^\d{2}-\d{2}$').hasMatch(s)) throw const StoreError('Data de aniversário inválida');
+  try {
+    _data('2024-$s'); // ano bissexto
+  } on StoreError {
+    throw const StoreError('Data de aniversário inválida');
+  }
   return s;
 }
 

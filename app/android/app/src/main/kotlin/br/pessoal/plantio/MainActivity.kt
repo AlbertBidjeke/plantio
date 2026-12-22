@@ -73,6 +73,16 @@ class MainActivity : FlutterFragmentActivity() {
                         Reminder.pendingOpen = false
                         result.success(v)
                     }
+                    // --- aniversários: uma semana antes e no dia ---
+                    "setBirthdays" -> {
+                        val list = call.argument<List<Map<String, Any?>>>("lista") ?: emptyList()
+                        when {
+                            list.isEmpty() || notifGranted() || Reminder.asked(this) -> { Birthdays.set(this, list); result.success(notifGranted()) }
+                            else -> askNotif(result) { Birthdays.set(this, list) }
+                        }
+                    }
+                    // --- parabéns: abre o WhatsApp com a mensagem; a pessoa escolhe o contato e envia ---
+                    "enviaTexto" -> result.success(enviaTexto(call.argument<String>("texto")!!.take(500)))
                     // --- comprovante compartilhado pelo app do banco ---
                     "temComprovante" -> result.success(Comprovante.tem())
                     "lerComprovante" -> comprovante(result)
@@ -131,6 +141,19 @@ class MainActivity : FlutterFragmentActivity() {
                 runOnUiThread { result.error("rede", e.message, null) }
             }
         }.start()
+    }
+
+    /** WhatsApp, WhatsApp Business ou, sem eles, o "Compartilhar" do celular. */
+    private fun enviaTexto(texto: String): Boolean {
+        fun envio() = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, texto)
+        for (pacote in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                startActivity(envio().setPackage(pacote))
+                return true
+            } catch (_: android.content.ActivityNotFoundException) { /* não instalado: tenta o próximo */ }
+        }
+        startActivity(Intent.createChooser(envio(), "Dar parabéns"))
+        return true
     }
 
     /** Lê o comprovante fora da tela principal; o erro já vem com a mensagem para a pessoa. */

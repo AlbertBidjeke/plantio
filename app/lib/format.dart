@@ -39,6 +39,9 @@ String monthShort(String iso) => '${_months[int.parse(iso.substring(5, 7)) - 1]}
 /// 2027-07 -> julho de 2027
 String monthLong(String ym) => '${_monthsFull[int.parse(ym.substring(5, 7)) - 1]} de ${ym.substring(0, 4)}';
 
+/// "03-14" -> "14 de março"
+String diaMesBr(String md) => '${int.parse(md.substring(3, 5))}${md.endsWith('-01') ? 'º' : ''} de ${_monthsFull[int.parse(md.substring(0, 2)) - 1]}';
+
 /// 2026-12-09 -> dezembro
 String monthName(String iso) => _monthsFull[int.parse(iso.substring(5, 7)) - 1];
 

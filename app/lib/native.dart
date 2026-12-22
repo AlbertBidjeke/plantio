@@ -37,6 +37,22 @@ class Native {
     await _ch.invokeMethod<bool>('setMaturities', {'lista': list});
   }
 
+  /// Aniversários: o celular avisa uma semana antes e no dia, às 9h, todo ano. Na tela bloqueada o nome não aparece.
+  static Future<void> setBirthdays(List<Map<String, Object?>> list) async {
+    if (!available) return;
+    await _ch.invokeMethod<bool>('setBirthdays', {'lista': list});
+  }
+
+  /// Abre o WhatsApp (ou o "Compartilhar") com um texto pronto. Quem escolhe o contato e envia é a pessoa.
+  static Future<bool> enviaTexto(String texto) async {
+    if (!available) return false;
+    try {
+      return await _ch.invokeMethod<bool>('enviaTexto', {'texto': texto}) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Há um comprovante compartilhado pelo app do banco esperando para ser lido?
   static Future<bool> temComprovante() async {
     if (!available) return false;
