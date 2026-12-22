@@ -213,7 +213,7 @@ class _MovSheet extends StatefulWidget {
 }
 
 class _MovSheetState extends State<_MovSheet> {
-  late final _valor = TextEditingController(text: widget.mov == null ? '' : ((widget.sugestao ?? widget.mov!.cents) / 100).toStringAsFixed(2).replaceAll('.', ','));
+  late final _valor = TextEditingController(text: widget.mov == null ? '' : valorNoCampo((widget.sugestao ?? widget.mov!.cents) / 100));
   late String _data = widget.mov?.data ?? widget.s.data!.hoje;
   bool _busy = false;
 

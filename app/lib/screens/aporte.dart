@@ -27,6 +27,23 @@ typedef Replantio = ({int cents, Titulo de});
 Future<void> openAporte(BuildContext context, AppState s, {int? tituloId, Comprovante? lido, bool lembrete = false, AppBanco? banco}) =>
     Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => AportePage(s, tituloId: tituloId, lido: lido, lembrete: lembrete, banco: banco)));
 
+/// Os atalhos do valor: o último aporte, os valores que a pessoa mais repete e, para completar, valores redondos.
+List<(String, String)> atalhosDeAporte(List<Mov> movs) {
+  String texto(double v) => v == v.roundToDouble() ? plainNumber(v) : valorNoCampo(v);
+  const redondos = [100.0, 300.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
+  final aplicacoes = [for (final m in movs) if (m.tipo == 'aplicacao') m]..sort((a, b) => a.data != b.data ? b.data.compareTo(a.data) : b.id.compareTo(a.id));
+  if (aplicacoes.isEmpty) return [for (final v in redondos) ('R\$ ${texto(v)}', texto(v))];
+  final vezes = <double, int>{}; // na ordem do mais novo: no empate, vale o mais recente
+  for (final m in aplicacoes) {
+    vezes[m.valor] = (vezes[m.valor] ?? 0) + 1;
+  }
+  final ultimo = aplicacoes.first.valor, ordem = vezes.keys.toList();
+  final repetidos = [for (final v in ordem) if (v != ultimo && vezes[v]! > 1) v]
+    ..sort((a, b) => vezes[a] != vezes[b] ? vezes[b]!.compareTo(vezes[a]!) : ordem.indexOf(a).compareTo(ordem.indexOf(b)));
+  final valores = {ultimo, ...repetidos.take(3), ...redondos}.take(6);
+  return [for (final v in valores) ('${v == ultimo ? 'Último: ' : ''}R\$ ${texto(v)}', texto(v))];
+}
+
 class AportePage extends StatefulWidget {
   final AppState s;
   final int? tituloId;
@@ -324,17 +341,6 @@ class _AportePageState extends State<AportePage> {
     showDesfazer(context, s, sei.isEmpty ? 'Aporte salvo em $onde. Mais uma semente plantada!' : 'Aporte salvo em $onde. Aprendi onde fica $nomes neste tipo de comprovante.', cena: Cena.comemorando);
   }
 
-  /// O valor do último aporte (quem aplica o mesmo todo mês acerta com um toque) e valores redondos.
-  List<(String, String)> _atalhosValor(AppData d) {
-    final aplicacoes = [for (final m in d.movs) if (m.tipo == 'aplicacao') m]..sort((a, b) => a.data.compareTo(b.data));
-    final ultimo = aplicacoes.isEmpty ? null : plainNumber(aplicacoes.last.valor);
-    return [
-      if (ultimo != null) ('Último: R\$ $ultimo', ultimo),
-      for (final v in const ['500', '1.000', '2.000', '5.000', '10.000'])
-        if (v != ultimo) ('R\$ $v', v),
-    ];
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = widget.s;
@@ -365,7 +371,7 @@ class _AportePageState extends State<AportePage> {
           ),
           const SizedBox(height: 20),
           MoneyField(controller: _valor, label: 'Quanto você aplicou?', big: true, onChanged: (_) => setState(() {})),
-          QuickValues(controller: _valor, options: _atalhosValor(d), onPicked: () => setState(() {})),
+          QuickValues(controller: _valor, options: atalhosDeAporte(d.movs), onPicked: () => setState(() {})),
           const SizedBox(height: 18),
           DateField(label: 'Quando', value: _data, first: '2000-01-01', last: d.hoje, onChanged: (v) => setState(() => _data = v ?? d.hoje)),
           const SizedBox(height: 24),

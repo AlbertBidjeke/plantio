@@ -1,8 +1,8 @@
 // Peças repetidas nas telas: caixas, barras, o mascote e os campos de valor e data.
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'campo_valor.dart';
 import 'dates.dart';
 import 'format.dart';
 import 'model.dart';
@@ -292,12 +292,12 @@ class QuickValues extends StatelessWidget {
 /// "1.000" / "6,5" (sem centavos quando inteiro), para os atalhos.
 String plainNumber(double v) {
   final inteiro = v == v.roundToDouble();
-  final s = inteiro ? v.round().toString() : v.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '').replaceAll('.', ',');
-  if (!inteiro) return s;
-  return s.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.');
+  if (inteiro) return comMilhar(v.round().toString());
+  final [reais, centavos] = v.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '').split('.');
+  return '${comMilhar(reais)},$centavos';
 }
 
-/// Campo de valor em reais: só números e vírgula, teclado numérico.
+/// Campo de valor em reais: teclado numérico, e os pontos de milhar aparecem sozinhos.
 class MoneyField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
@@ -306,13 +306,23 @@ class MoneyField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   const MoneyField({super.key, required this.controller, required this.label, this.helper, this.big = false, this.onChanged});
   @override
-  Widget build(BuildContext context) => TextField(
-        controller: controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.,]')), LengthLimitingTextInputFormatter(14)],
-        style: big ? const TextStyle(fontFamily: serif, fontSize: 30, fontWeight: FontWeight.w700, color: P.marinho) : const TextStyle(fontSize: 20),
-        decoration: InputDecoration(labelText: label, prefixText: 'R\$ ', helperText: helper, helperMaxLines: 3),
-        onChanged: onChanged,
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        includeSemantics: false,
+        onFocusChange: (dentro) {
+          if (dentro) return;
+          final t = ValorEmReais.arruma(controller.text);
+          if (t != controller.text) controller.text = t;
+        },
+        child: TextField(
+          controller: controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: const [ValorEmReais()],
+          style: big ? const TextStyle(fontFamily: serif, fontSize: 30, fontWeight: FontWeight.w700, color: P.marinho) : const TextStyle(fontSize: 20),
+          decoration: InputDecoration(labelText: label, prefixText: 'R\$ ', helperText: helper, helperMaxLines: 3),
+          onChanged: onChanged,
+        ),
       );
 }
 

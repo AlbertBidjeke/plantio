@@ -15,8 +15,6 @@ import 'aporte.dart';
 Future<void> openResgate(BuildContext context, AppState s, Titulo t, {Mov? mov, int? sugestao}) =>
     Navigator.push(context, MaterialPageRoute(fullscreenDialog: true, builder: (_) => ResgatePage(s, t, mov: mov, sugestao: sugestao)));
 
-String _campo(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
-
 class ResgatePage extends StatefulWidget {
   final AppState s;
   final Titulo t;
@@ -52,7 +50,7 @@ class _ResgatePageState extends State<ResgatePage> {
       _data = m.data;
       _liquido = false; // o registro guarda o bruto
       _tudo = m.tudo;
-      _valor.text = _campo((widget.sugestao ?? m.cents) / 100);
+      _valor.text = valorNoCampo((widget.sugestao ?? m.cents) / 100);
       return;
     }
     // venceu: o banco paga tudo sozinho, no dia do vencimento
@@ -70,7 +68,7 @@ class _ResgatePageState extends State<ResgatePage> {
 
   Snap get _vale => _calc.at(_data);
 
-  void _preenche() => _valor.text = _auto = _campo(_liquido ? _vale.net : _vale.gross);
+  void _preenche() => _valor.text = _auto = valorNoCampo(_liquido ? _vale.net : _vale.gross);
 
   /// Data ou jeito de informar mudou: refaz o valor, se foi o app que preencheu.
   void _muda(VoidCallback f) => setState(() {

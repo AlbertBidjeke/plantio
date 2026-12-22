@@ -183,7 +183,7 @@ class _MetaSheet extends StatefulWidget {
 
 class _MetaSheetState extends State<_MetaSheet> {
   late final _nome = TextEditingController(text: widget.meta?.nome ?? '');
-  late final _alvo = TextEditingController(text: widget.meta == null ? '' : ((widget.sugestao ?? widget.meta!.alvoCents) ~/ 100).toString());
+  late final _alvo = TextEditingController(text: widget.meta == null ? '' : plainNumber((widget.sugestao ?? widget.meta!.alvoCents) / 100));
   late String? _prazo = widget.meta?.prazo;
   bool _busy = false;
 

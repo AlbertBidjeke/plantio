@@ -33,7 +33,7 @@ Future<int> titulo(AppState s, String nome, String data, int reais, {String prod
       cents: reais * 100,
     );
 
-String campo(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
+String campo(double v) => money(v, always: true).replaceAll(RegExp(r'[^\d.,]'), '');
 
 void main() {
   setUpAll(() async {

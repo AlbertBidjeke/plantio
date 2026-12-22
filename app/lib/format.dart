@@ -45,15 +45,42 @@ String diaMesBr(String md) => '${int.parse(md.substring(3, 5))}${md.endsWith('-0
 /// 2026-12-09 -> dezembro
 String monthName(String iso) => _monthsFull[int.parse(iso.substring(5, 7)) - 1];
 
-/// "1.234,56" ou "1234,5" ou "100" -> centavos.
-/// Sem vírgula, o ponto seguido de três números é de milhar, como se escreve no Brasil: "2.000" são dois mil.
+/// "1234567" -> "1.234.567" (só números)
+String comMilhar(String n) => n.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.');
+
+/// 1234.5 -> "1.234,50", para um campo já preenchido
+String valorNoCampo(double v) {
+  final [reais, centavos] = v.toStringAsFixed(2).split('.');
+  return '${comMilhar(reais)},$centavos';
+}
+
+/// Os reais e os centavos de um valor escrito por uma pessoa, só com os números. null: não dá para saber.
+/// O último separador é o dos centavos: "1.234,56", "1234.56" e, colado de fora, "1,234.56".
+/// Seguido de três números, é de milhar, como se escreve no Brasil: "2.000" são dois mil. Mas "0,500" são centavos.
+(String, String)? separaValor(String s) {
+  var t = s.replaceAll('R\$', '').replaceAll(RegExp(r'\s'), '');
+  if (t.endsWith(',') || t.endsWith('.')) t = t.substring(0, t.length - 1); // ainda digitando
+  if (!RegExp(r'^[\d.,]*\d$').hasMatch(t)) return null;
+  final i = t.lastIndexOf(RegExp('[.,]'));
+  if (i < 0) return (t, '');
+  final sep = t[i], antes = t.substring(0, i), depois = t.substring(i + 1);
+  final outro = sep == ',' ? '.' : ',';
+  bool emGrupos(String x, String ponto) => RegExp('^\\d{1,3}(\\$ponto\\d{3})*\$').hasMatch(x);
+  if (antes.contains(outro)) {
+    // dois separadores diferentes: o último é o dos centavos
+    return emGrupos(antes, outro) ? (antes.replaceAll(outro, ''), depois) : null;
+  }
+  if (depois.length == 3 && emGrupos(antes, sep) && !antes.startsWith('0')) return (antes.replaceAll(sep, '') + depois, '');
+  if (!antes.contains(sep)) return (antes.isEmpty ? '0' : antes, depois);
+  return depois.length < 3 && emGrupos(antes, sep) ? (antes.replaceAll(sep, ''), depois) : null; // "1.234.56"
+}
+
+/// O valor escrito, em centavos. null: vazio ou não é um valor.
 int? parseCents(String s) {
-  final t = s.replaceAll('R\$', '').replaceAll(' ', '').trim();
-  if (t.isEmpty) return null;
-  final milhar = RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t);
-  final norm = t.contains(',') || milhar ? t.replaceAll('.', '').replaceAll(',', '.') : t;
-  final v = double.tryParse(norm);
-  if (v == null || v < 0 || v > 1e10) return null;
+  final p = separaValor(s);
+  if (p == null) return null;
+  final v = double.tryParse('${p.$1}.${p.$2.isEmpty ? '0' : p.$2}');
+  if (v == null || v > 1e10) return null;
   return (v * 100).round();
 }
 

@@ -173,7 +173,7 @@ void main() {
     expect(plainNumber(500), '500');
     expect(plainNumber(10000), '10.000');
     expect(plainNumber(6.5), '6,5');
-    expect(plainNumber(1234.56), '1234,56');
+    expect(plainNumber(1234.56), '1.234,56');
     for (final v in [500.0, 1000.0, 10000.0, 1250000.0, 1234.56, 0.5]) {
       expect(parseCents(plainNumber(v)), (v * 100).round(), reason: '$v');
     }
