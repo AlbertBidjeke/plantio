@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:plantio/backup.dart';
+import 'package:plantio/conferencia.dart';
+import 'package:plantio/model.dart';
 import 'package:plantio/rates.dart';
 import 'package:plantio/storage.dart';
 import 'package:plantio/store.dart';
@@ -79,6 +81,72 @@ void main() {
     // quem já tinha poupança (cópia antiga) não perde o registro
     await s.createTitulo({'nome': 'Poupança', 'produto': 'poupanca', 'indexador': 'poupanca'}, date: '2026-06-01', cents: 100_00);
     expect(s.toAppData(selic: const [], ipca: const {}).titulos.length, 2);
+  });
+
+  test('valor suspeito de versão antiga: corrige ou confirma, e não pergunta de novo', () async {
+    final s = await novo();
+    await s.createTitulo({'nome': 'Reserva', 'produto': 'tesouro_reserva', 'indexador': 'selic'}, date: '2026-06-01', cents: 2_00);
+    await s.createTitulo({'nome': 'Selic', 'produto': 'tesouro_selic'}, date: '2026-06-02', cents: 20_00);
+    await s.saveMeta(name: 'Viagem', targetCents: 30_00);
+    AppData ler(Store x) => x.toAppData(selic: const [], ipca: const {});
+    // digitado agora: já passou pela conferência
+    expect(valoresSuspeitos(ler(s)), isEmpty);
+    // dados de uma versão antiga: sem a marca, e com o prazo da meta já vencido
+    final velho = jsonDecode(s.exportJson()) as Map<String, dynamic>;
+    for (final m in [...velho['movimentos'] as List, ...velho['metas'] as List]) {
+      (m as Map).remove('conferido');
+    }
+    ((velho['metas'] as List).first as Map)['prazo'] = '2026-01';
+    await s.replaceAll(jsonEncode(velho));
+    final achados = valoresSuspeitos(ler(s));
+    expect(achados.length, 3);
+    final selic = achados.firstWhere((x) => x.mov?.cents == 20_00), reserva = achados.firstWhere((x) => x.mov?.cents == 2_00), meta = achados.firstWhere((x) => x.meta != null);
+    await s.confereValor(movId: reserva.mov!.id, cents: reserva.sugestao);
+    await s.confereValor(movId: selic.mov!.id); // R$ 20,00 está certo
+    await s.confereValor(metaId: meta.meta!.id, cents: meta.sugestao);
+    // vale também depois de uma cópia
+    final outro = Store(MemoryStorage(), today: () => hoje);
+    await outro.replaceAll(s.exportJson());
+    for (final x in [s, outro]) {
+      final d = ler(x);
+      expect(valoresSuspeitos(d), isEmpty);
+      expect(d.movs.map((m) => m.cents), [2000_00, 20_00]);
+      expect((d.metas.single.alvoCents, d.metas.single.prazo), (30000_00, '2026-01'));
+    }
+    await expectLater(s.confereValor(movId: 999), throwsA(isA<StoreError>()));
+  });
+
+  test('desfazer: volta a última mudança, também no arquivo; se algo mudou depois, não desfaz', () async {
+    final mem = MemoryStorage();
+    final s = await novo(mem);
+    final meta = await s.saveMeta(name: 'Viagem', targetCents: 30000_00);
+    final id = await s.createTitulo(cdb({'meta_id': meta}), date: '2026-01-05', cents: 1000_00);
+    AppData ler(Store x) => x.toAppData(selic: const [], ipca: const {});
+    final antes = s.exportJson();
+    // título com todo o histórico
+    await s.deleteTitulo(id);
+    expect(ler(s).titulos, isEmpty);
+    await s.desfazer(s.versao);
+    expect(s.exportJson(), antes);
+    final reaberto = Store(mem, today: () => hoje);
+    await reaberto.open();
+    expect(ler(reaberto).movs.single.cents, 1000_00);
+    // meta: o título volta a apontar para ela
+    await s.deleteMeta(meta!);
+    expect(ler(s).titulos.single.metaId, isNull);
+    await s.desfazer(s.versao);
+    expect(ler(s).titulos.single.metaId, meta);
+    // não desfaz duas vezes
+    await expectLater(s.desfazer(s.versao), throwsA(isA<StoreError>()));
+    // outra mudança no meio: não leva o aporte novo junto
+    await s.editMov(ler(s).movs.single.id, type: 'aplicacao', date: '2026-01-05', cents: 9_00);
+    final marca = s.versao;
+    await s.addMov(id, type: 'aplicacao', date: '2026-02-05', cents: 500_00);
+    await expectLater(s.desfazer(marca), throwsA(isA<StoreError>()));
+    expect(ler(s).movs.map((m) => m.cents), [9_00, 500_00]);
+    // depois de restaurar uma cópia, não volta para os dados de antes dela
+    await s.replaceAll(antes);
+    await expectLater(s.desfazer(s.versao), throwsA(isA<StoreError>()));
   });
 
   test('confere tipo, indexador, taxa e datas', () async {

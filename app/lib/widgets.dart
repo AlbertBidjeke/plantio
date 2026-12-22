@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'dates.dart';
 import 'format.dart';
+import 'state.dart';
 import 'theme.dart';
 
 /// Caixa branca com borda creme (o cartão padrão do Plantio).
@@ -97,18 +98,70 @@ class Bar extends StatelessWidget {
 }
 
 /// O joão-de-barro, redondo.
+/// O que o joão-de-barro está fazendo. Cada cena é um arquivo em assets/cenas.
+enum Cena {
+  ola('assets/mascote.png'),
+  plantando('assets/cenas/plantando.png'),
+  regando('assets/cenas/regando.png'),
+  construindo('assets/cenas/construindo.png'),
+  guardando('assets/cenas/guardando.png'),
+  comemorando('assets/cenas/comemorando.png'),
+  descansando('assets/cenas/descansando.png');
+
+  final String arquivo;
+  const Cena(this.arquivo);
+}
+
 class Mascot extends StatelessWidget {
   final double size;
-  const Mascot({super.key, this.size = 52});
+  final Cena cena;
+  const Mascot({super.key, this.size = 52, this.cena = Cena.ola});
   @override
   Widget build(BuildContext context) => ClipOval(
         child: Container(
           width: size,
           height: size,
           color: P.marinho,
-          child: Image.asset('assets/mascote.png', fit: BoxFit.cover, semanticLabel: 'Mascote do Plantio, um joão-de-barro'),
+          child: Image.asset(
+            cena.arquivo,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: cena == Cena.ola ? 'Mascote do Plantio, um joão-de-barro' : 'João-de-barro ${cena.name}',
+          ),
         ),
       );
+}
+
+/// Em que etapa está a casinha da meta: 0 (só o começo) a 5 (pronta, só com 100%).
+int etapaCasinha(double progresso) => progresso >= 1 ? 5 : (progresso.clamp(0.0, 1.0) * 5).floor();
+
+/// A casinha de barro que o joão-de-barro constrói: cresce com a meta e fica pronta nos 100%.
+class Casinha extends StatelessWidget {
+  final double progresso, size;
+  const Casinha(this.progresso, {super.key, this.size = 72});
+  @override
+  Widget build(BuildContext context) {
+    final etapa = etapaCasinha(progresso);
+    return ClipOval(
+      child: Container(
+        width: size,
+        height: size,
+        color: P.marinho,
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 500),
+          child: Image.asset(
+            'assets/casinha/etapa$etapa.png',
+            key: ValueKey(etapa),
+            width: size,
+            height: size,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+            semanticLabel: etapa == 5 ? 'Casinha pronta' : 'Casinha em construção, etapa ${etapa + 1} de 6',
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Título de seção com um link opcional à direita.
@@ -124,21 +177,36 @@ class SectionTitle extends StatelessWidget {
       ]);
 }
 
-void showMsg(BuildContext context, String msg) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(msg)));
+void showMsg(BuildContext context, String msg, {Cena? cena}) => _aviso(ScaffoldMessenger.of(context), msg, cena: cena);
+
+void _aviso(ScaffoldMessengerState m, String msg, {Cena? cena, VoidCallback? desfazer}) => m
+  ..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(
+    content: cena == null ? Text(msg) : Row(children: [Mascot(size: 64, cena: cena), const SizedBox(width: 14), Expanded(child: Text(msg))]),
+    action: desfazer == null ? null : SnackBarAction(label: 'Desfazer', textColor: P.douradoClaro, onPressed: desfazer),
+    duration: Duration(seconds: desfazer == null ? 4 : 8),
+    persist: false, // com botão, o padrão seria ficar na tela até tocar
+  ));
+
+/// Avisa o que foi feito e oferece desfazer por alguns segundos. Chame logo depois de [AppState.run] dar certo.
+void showDesfazer(BuildContext context, AppState s, String msg, {Cena? cena}) {
+  final m = ScaffoldMessenger.of(context); // a tela que chamou pode já ter fechado quando a pessoa tocar
+  final versao = s.store.versao;
+  _aviso(m, msg, cena: cena, desfazer: () async {
+    final err = await s.run(() => s.store.desfazer(versao));
+    if (m.mounted) _aviso(m, err ?? 'Desfeito. Voltou como estava.');
+  });
 }
 
 /// Pergunta sim/não. Devolve true se a pessoa confirmou.
-Future<bool> confirm(BuildContext context, String title, String text, {String yes = 'Sim', bool danger = false}) async =>
+Future<bool> confirm(BuildContext context, String title, String text, {String yes = 'Sim', String no = 'Cancelar', bool danger = false}) async =>
     await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(title),
         content: Text(text, style: const TextStyle(fontSize: 18)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(no)),
           FilledButton(
             style: danger ? FilledButton.styleFrom(backgroundColor: P.vermelho, minimumSize: const Size(64, 48)) : FilledButton.styleFrom(minimumSize: const Size(64, 48)),
             onPressed: () => Navigator.pop(ctx, true),
@@ -148,6 +216,45 @@ Future<bool> confirm(BuildContext context, String title, String text, {String ye
       ),
     ) ??
     false;
+
+/// Atalhos de valor embaixo de um campo: um toque preenche. O que está escrito no campo fica marcado.
+class QuickValues extends StatelessWidget {
+  final TextEditingController controller;
+  /// (rótulo, texto que vai para o campo)
+  final List<(String, String)> options;
+  final VoidCallback? onPicked;
+  const QuickValues({super.key, required this.controller, required this.options, this.onPicked});
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TextEditingValue>(
+        valueListenable: controller,
+        builder: (context, v, _) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final (label, value) in options)
+              ChoiceChip(
+                label: Text(label, style: TextStyle(fontSize: 17, color: v.text.trim() == value ? Colors.white : P.tinta, fontWeight: FontWeight.w600)),
+                selected: v.text.trim() == value,
+                selectedColor: P.marinho,
+                showCheckmark: false,
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                onSelected: (_) {
+                  controller.text = value;
+                  controller.selection = TextSelection.collapsed(offset: value.length);
+                  onPicked?.call();
+                },
+              ),
+          ]),
+        ),
+      );
+}
+
+/// "1.000" / "6,5" (sem centavos quando inteiro), para os atalhos.
+String plainNumber(double v) {
+  final inteiro = v == v.roundToDouble();
+  final s = inteiro ? v.round().toString() : v.toStringAsFixed(2).replaceAll(RegExp(r'0$'), '').replaceAll('.', ',');
+  if (!inteiro) return s;
+  return s.replaceAllMapped(RegExp(r'(\d)(?=(\d{3})+$)'), (m) => '${m[1]}.');
+}
 
 /// Campo de valor em reais: só números e vírgula, teclado numérico.
 class MoneyField extends StatelessWidget {

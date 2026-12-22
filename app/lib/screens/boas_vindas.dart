@@ -11,13 +11,18 @@ import 'copia.dart';
 
 /// Logo, nome e frase do Plantio (entrada e bloqueio).
 class _Brand extends StatelessWidget {
-  const _Brand();
+  /// Bloqueado: o joão-de-barro descansa na casinha, no lugar do logo.
+  final bool bloqueado;
+  const _Brand({this.bloqueado = false});
   @override
   Widget build(BuildContext context) => Column(mainAxisSize: MainAxisSize.min, children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(32),
-          child: Image.asset('assets/logo.png', width: 132, height: 132, semanticLabel: 'Logo do Plantio'),
-        ),
+        if (bloqueado)
+          const Mascot(size: 160, cena: Cena.descansando)
+        else
+          ClipRRect(
+            borderRadius: BorderRadius.circular(32),
+            child: Image.asset('assets/logo.png', width: 132, height: 132, semanticLabel: 'Logo do Plantio'),
+          ),
         const SizedBox(height: 20),
         const Text('Plantio', style: TextStyle(fontFamily: serif, fontSize: 40, fontWeight: FontWeight.w700, color: P.marinho)),
         const SizedBox(height: 8),
@@ -204,7 +209,10 @@ class _WelcomeScreenState extends State<WelcomeScreen> {
     final titulo = Theme.of(context).textTheme.headlineSmall;
     return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Row(children: [
-        const Mascot(size: 48),
+        Mascot(
+          size: 72,
+          cena: switch (_etapas[_passo - 1]) { 'objetivo' => Cena.plantando, 'renda' => Cena.regando, 'metas' => Cena.construindo, _ => Cena.ola },
+        ),
         const SizedBox(width: 12),
         Expanded(child: Text('Passo $_passo de ${_etapas.length}', style: const TextStyle(fontSize: 17, color: P.apagado))),
       ]),
@@ -363,7 +371,7 @@ class LockScreen extends StatelessWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  const _Brand(),
+                  const _Brand(bloqueado: true),
                   const SizedBox(height: 48),
                   FilledButton.icon(onPressed: onUnlock, icon: const Icon(Icons.fingerprint, size: 28), label: const Text('Entrar com a digital ou a senha')),
                   const SizedBox(height: 20),

@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'comprovante.dart';
 import 'config.dart';
+import 'exemplo.dart';
 import 'format.dart';
 import 'native.dart';
 import 'screens/aporte.dart';
@@ -147,13 +150,15 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     if (!_ready) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!s.hasProfile) return WelcomeScreen(s);
     if (_locked) return LockScreen(onUnlock: _unlock);
-    return Home(s);
+    return Home(s, bloqueado: () => _locked);
   }
 }
 
 class Home extends StatefulWidget {
   final AppState s;
-  const Home(this.s, {super.key});
+  /// O app acabou de travar: não abre nada por cima da tela de bloqueio (o que chegou espera o desbloqueio).
+  final bool Function() bloqueado;
+  const Home(this.s, {super.key, required this.bloqueado});
   @override
   State<Home> createState() => _HomeState();
 }
@@ -186,7 +191,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState st) {
     if (st == AppLifecycleState.resumed && s.data != null) {
       // voltou ao app: confere se veio do lembrete e atualiza os números (a Selic de hoje)
-      _fromReminder();
+      _chegou();
       if (s.data!.hoje != isoToday()) s.load();
     }
   }
@@ -198,7 +203,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> _afterLoad() async {
     if (!mounted) return;
-    await _fromReminder();
+    await _chegou();
+  }
+
+  /// Um comprovante compartilhado ou o toque no lembrete do mês.
+  Future<void> _chegou() async {
+    if (widget.bloqueado()) return;
+    if (!await _comprovante()) await _fromReminder();
+  }
+
+  bool _lendo = false;
+
+  /// Lê o comprovante e abre o aporte já preenchido. Devolve true se havia um.
+  Future<bool> _comprovante() async {
+    if (_lendo || s.data == null) return _lendo;
+    final teste = exampleMode ? Uri.base.queryParameters['comprovante'] : null; // só no computador, para testar sem Android
+    if (teste == null && !await Native.temComprovante()) return false;
+    if (!mounted || widget.bloqueado()) return true;
+    _lendo = true;
+    final nav = Navigator.of(context, rootNavigator: true);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+        canPop: false,
+        child: AlertDialog(
+          content: Row(children: [CircularProgressIndicator(), SizedBox(width: 20), Expanded(child: Text('Lendo o comprovante...', style: TextStyle(fontSize: 18)))]),
+        ),
+      ),
+    );
+    String? texto, erro;
+    try {
+      texto = teste ?? await Native.lerComprovante();
+    } on PlatformException catch (e) {
+      erro = e.message ?? 'Não consegui ler o comprovante.';
+    } catch (_) {
+      erro = 'Não consegui ler o comprovante.';
+    }
+    _lendo = false;
+    nav.pop(); // antes de tudo: se o app travou enquanto lia, o aviso não fica preso na tela
+    if (!mounted) return true;
+    if (erro != null) {
+      showMsg(context, erro);
+      return true;
+    }
+    final lido = lerComprovante(texto ?? '', hoje: s.data!.hoje);
+    if (lido.resgate) {
+      setState(() => _tab = 1);
+      showMsg(context, 'Parece um resgate. Abra o título na carteira e toque em Resgatar.');
+      return true;
+    }
+    openAporte(context, s, lido: lido);
+    return true;
   }
 
   Future<void> _fromReminder() async {

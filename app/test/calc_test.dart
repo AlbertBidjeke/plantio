@@ -4,9 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:plantio/business_days.dart';
 import 'package:plantio/calc.dart';
 import 'package:plantio/carteira.dart';
+import 'package:plantio/conferencia.dart';
 import 'package:plantio/dates.dart';
 import 'package:plantio/format.dart';
 import 'package:plantio/model.dart';
+import 'package:plantio/widgets.dart';
 
 /// Selic diária constante em todos os dias úteis entre duas datas.
 List<SelicDay> selicFlat(String from, String to, double annual) {
@@ -43,6 +45,88 @@ void main() {
     expect(iofRate(30), 0);
   });
 
+  test('Selic: mostra a meta do Copom; CDI igual à efetiva; muda no dia seguinte à decisão', () {
+    Carteira com(List<SelicDay> selic) => Carteira(AppData(hoje: '2026-12-18', pessoa: const Pessoa(1, 'Helena', 500000, 5, true), titulos: const [], movs: const [], metas: const [], selic: selic, ipca: const {'2026-11': 0.4}));
+    // valor real da série 11 do Banco Central em dezembro de 2026
+    final hoje = com([const SelicDay('2026-12-17', 0.050788), const SelicDay('2026-12-18', 0.050788)]).curves;
+    expect(hoje.selicMetaNow(), closeTo(0.1375, 1e-9));
+    expect(hoje.selicAnnualNow(), closeTo(0.1365, 1e-4));
+    expect(hoje.cdiAnnualNow(), hoje.selicAnnualNow());
+    // meta de 15% (efetiva 14,90%) e corte para 14,75% no último dia: vale o novo, sem média
+    final corte = com([...selicFlat('2026-11-01', '2026-12-17', 0.149), ...selicFlat('2026-12-18', '2026-12-18', 0.1465)]).curves;
+    expect(corte.selicMetaNow(), closeTo(0.1475, 1e-9));
+  });
+
+  test('valor estranho: dez vezes fora do costume, e valores absurdos sem histórico', () {
+    List<Mov> apl(List<int> reais) => [for (final (i, r) in reais.indexed) Mov(i + 1, 1, '2026-01-0${i + 1}', 'aplicacao', r * 100)];
+    expect(valorEstranho(200, const []), (menor: true, costume: null)); // R$ 2,00 no primeiro aporte
+    expect(valorEstranho(200000, const []), null);
+    expect(valorEstranho(200, apl([2000, 2000, 1500])), (menor: true, costume: 200000));
+    expect(valorEstranho(2000000, apl([2000, 2000, 1500])), (menor: false, costume: 200000)); // um zero a mais
+    expect(valorEstranho(500000, apl([2000, 2000, 1500])), null);
+    // um aporte grande no meio não muda o costume
+    expect(valorEstranho(200000, apl([2000, 100000, 2000])), null);
+    // aplicações grandes e antigas não contam: valem os seis últimos aportes
+    final antigas = [for (var i = 0; i < 9; i++) Mov(100 + i, 1, '2020-01-0${i + 1}', 'aplicacao', 5000000)];
+    expect(valorEstranho(150000, [...antigas, ...apl([1500, 1500, 1500, 1500, 1500, 1500])]), null);
+    // resgates e saldos não contam; ao corrigir, o próprio registro também não
+    expect(valorEstranho(200000, [...apl([2000]), const Mov(9, 1, '2026-02-01', 'resgate', 100)]), null);
+    expect(valorEstranho(200000, [...apl([2000]), const Mov(9, 1, '2026-02-01', 'aplicacao', 200)], ignorar: 9), null);
+  });
+
+  group('valores já gravados', () {
+    Mov apl(int id, int cents, {String data = '2026-12-10', int titulo = 1, bool ok = false}) => Mov(id, titulo, data, 'aplicacao', cents, 'manual', ok);
+    List<Suspeito> busca(List<Mov> movs, {List<Meta> metas = const []}) => valoresSuspeitos(dados(titulos: const [cdb110], movs: movs, metas: metas));
+
+    test('o ponto de milhar lido como vírgula: sugere mil vezes mais', () {
+      final x = busca([apl(1, 200)]).single; // "2.000" gravado como R$ 2,00
+      expect((x.sugestao, x.exata), (200000, true));
+      // "2.345" perdeu o último algarismo: sugere, mas a pessoa confere
+      final y = busca([apl(1, 235)]).single;
+      expect((y.sugestao, y.exata), (2350000 ~/ 10, false));
+      // todos estragados: todos aparecem, o mais recente primeiro
+      expect(busca([apl(1, 200, data: '2026-11-10'), apl(2, 150)]).map((s) => s.mov!.id), [2, 1]);
+      // "50.000" virou R$ 50 no meio de aportes de R$ 20 mil
+      expect(busca([apl(1, 2000000), apl(2, 5000)]).single.sugestao, 5000000);
+    });
+
+    test('valores normais, conferidos ou só menores ficam em paz', () {
+      expect(busca([apl(1, 200000), apl(2, 150000)]), isEmpty);
+      expect(busca([apl(1, 200, ok: true)]), isEmpty);
+      // R$ 100 antigo entre aportes de R$ 1.500: cem mil não faria sentido, então não é o ponto
+      expect(busca([apl(1, 150000), apl(2, 10000)]), isEmpty);
+      // dinheiro grande de uma vez: não é erro
+      expect(busca([apl(1, 150000), apl(2, 5000000)]), isEmpty);
+    });
+
+    test('faltou a vírgula dos centavos: cem vezes mais', () {
+      expect(busca([apl(1, 150000), apl(2, 150000), apl(3, 120000), apl(4, 15000000)]).single.sugestao, 150000);
+    });
+
+    test('saldo do extrato e metas também', () {
+      const saldo = Mov(2, 1, '2026-12-15', 'saldo', 210);
+      expect(busca([apl(1, 200000), saldo]).single.sugestao, 210000);
+      expect(busca([apl(1, 200000), const Mov(2, 1, '2026-12-15', 'saldo', 0)]), isEmpty); // zero = resgatado
+      expect(busca(const [], metas: const [Meta(7, 'Viagem', 3000, null)]).single.sugestao, 3000000);
+      expect(busca(const [], metas: const [Meta(7, 'Viagem', 3000, null, true), Meta(8, 'Carro', 3000000, null)]), isEmpty);
+    });
+  });
+
+  test('casinha: só fica pronta nos 100%', () {
+    expect([0.0, 0.19, 0.2, 0.5, 0.8, 0.999, 1.0, 1.4].map(etapaCasinha), [0, 0, 1, 2, 4, 4, 5, 5]);
+    expect(etapaCasinha(-0.1), 0);
+  });
+
+  test('números dos atalhos saem do jeito que os campos leem', () {
+    expect(plainNumber(500), '500');
+    expect(plainNumber(10000), '10.000');
+    expect(plainNumber(6.5), '6,5');
+    expect(plainNumber(1234.56), '1234,56');
+    for (final v in [500.0, 1000.0, 10000.0, 1250000.0, 1234.56, 0.5]) {
+      expect(parseCents(plainNumber(v)), (v * 100).round(), reason: '$v');
+    }
+  });
+
   test('CDB 110% do CDI rende um ano perto de 110% do CDI', () {
     final d = dados(
       titulos: [cdb110],
@@ -51,7 +135,7 @@ void main() {
     );
     final c = Carteira(d);
     final s = c.snapOf(cdb110);
-    final cdiAno = 0.15 - 0.001;
+    final cdiAno = 0.15; // o CDI é a própria Selic efetiva
     final esperado = 10000 * math.pow(1 + (math.pow(1 + cdiAno, 1 / 252) - 1) * 1.1, 251);
     expect(s.gross, closeTo(esperado, 40)); // ~251 dias úteis no ano
     expect(s.invested, 10000);
@@ -128,6 +212,12 @@ void main() {
 
   test('textos', () {
     expect(parseCents('1.234,56'), 123456);
+    // ponto de milhar sem vírgula: "2.000" são dois mil reais, não dois
+    expect(parseCents('2.000'), 200000);
+    expect(parseCents('10.000'), 1000000);
+    expect(parseCents('1.250.000'), 125000000);
+    expect(parseCents('12.5'), 1250);
+    expect(parseCents('1234.56'), 123456);
     expect(parseDateBr('31/02/2027'), null);
     expect(parseDateBr('15/1/2030'), '2030-01-15');
     expect(parseRate('12,5%'), 12.5);

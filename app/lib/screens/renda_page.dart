@@ -56,7 +56,7 @@ class RendaPage extends StatelessWidget {
       final maxMes = meses.fold(0.0, (a, m) => math.max(a, m.earned));
       final ano = int.parse(d.hoje.substring(0, 4));
       final noAno = c.earningsOfYear(ano);
-      final selic = c.curves.selicAnnualNow();
+      final selic = c.curves.selicMetaNow();
       final infl = ipca12m(d.ipca);
       return RefreshIndicator(
         onRefresh: s.load,
@@ -66,7 +66,11 @@ class RendaPage extends StatelessWidget {
           const SizedBox(height: 16),
           Box(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Rende por mês, já sem imposto', style: TextStyle(fontSize: 17, color: P.apagado)),
+              const Row(children: [
+                Expanded(child: Text('Rende por mês, já sem imposto', style: TextStyle(fontSize: 17, color: P.apagado))),
+                SizedBox(width: 12),
+                Mascot(size: 72, cena: Cena.regando),
+              ]),
               Text(money0(renda), style: const TextStyle(fontFamily: serif, fontSize: 40, fontWeight: FontWeight.w700, color: P.marinho)),
               Text(
                 '${alvo <= 0 ? 0 : (renda / alvo * 100).floor()}% da meta · Meta: ${money0(alvo, always: true)}',
@@ -167,7 +171,7 @@ class RendaPage extends StatelessWidget {
             Expanded(child: _Taxa('Inflação', infl)),
           ]),
           const SizedBox(height: 10),
-          const Text('Taxas ao ano, atualizadas sozinhas pelo Banco Central e pelo IBGE. A inflação é a dos últimos 12 meses.',
+          const Text('Taxas ao ano, atualizadas sozinhas pelo Banco Central e pelo IBGE. A Selic é a meta do Copom; o CDI e o Tesouro Selic rendem cerca de 0,10 abaixo dela. A inflação é a dos últimos 12 meses.',
               style: TextStyle(fontSize: 15, color: P.apagado)),
         ]),
       );

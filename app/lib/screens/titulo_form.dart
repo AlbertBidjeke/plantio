@@ -98,9 +98,11 @@ class TituloForm extends StatefulWidget {
   final TituloDraft draft;
   final List<Meta> metas;
   final String hoje;
+  /// Meta da Selic de hoje, ao ano (0,1375): os atalhos da taxa fixa ficam em volta dela.
+  final double? selicMeta;
   /// Avisa a tela de fora a cada mudança (a prévia da renda depende da taxa e do tipo).
   final VoidCallback? onChanged;
-  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.onChanged});
+  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.onChanged});
   @override
   State<TituloForm> createState() => _TituloFormState();
 }
@@ -123,6 +125,25 @@ class _TituloFormState extends State<TituloForm> {
         }
         _nome();
       });
+
+  /// Taxas comuns para o tipo escolhido; a fixa acompanha a meta da Selic de hoje.
+  /// LCI/LCA não paga imposto e por isso rende menos no contrato: as faixas dela são mais baixas.
+  List<(String, String)> _atalhosTaxa() {
+    final isento = d.produto == 'lci_lca';
+    final List<double> v = switch (d.indexador) {
+      'cdi' => isento ? [85, 88, 90, 92, 95, 100] : [90, 95, 100, 105, 110, 120],
+      'ipca' => isento ? [4, 4.5, 5, 5.5, 6, 6.5] : [5, 5.5, 6, 6.5, 7, 7.5],
+      _ => () {
+          final base = ((widget.selicMeta ?? 0.12) * 100).round();
+          final de = isento ? -4 : -2;
+          return [for (var i = de; i <= de + 4; i++) (base + i).toDouble()];
+        }(),
+    };
+    return [
+      for (final x in v)
+        (switch (d.indexador) { 'cdi' => '${plainNumber(x)}%', 'ipca' => '+${plainNumber(x)}%', _ => '${plainNumber(x)}%' }, plainNumber(x)),
+    ];
+  }
 
   void _nome() {
     if (!d.nomeEditado) d.nome.text = d.sugestao();
@@ -172,6 +193,7 @@ class _TituloFormState extends State<TituloForm> {
           decoration: InputDecoration(labelText: d.taxaLabel, suffixText: d.indexador == 'cdi' ? '% do CDI' : '% ao ano', helperText: d.taxaHelper, helperMaxLines: 2),
           onChanged: (_) => setState(() {}),
         ),
+        QuickValues(controller: d.taxa, options: _atalhosTaxa(), onPicked: () => setState(() {})),
       ],
       if (d.produto == 'tesouro_reserva')
         const Padding(

@@ -89,7 +89,7 @@ class _CarteiraPageState extends State<CarteiraPage> {
             Box(
               onTap: () => openAporte(context, s),
               child: const Row(children: [
-                Mascot(size: 48),
+                Mascot(size: 72, cena: Cena.guardando),
                 SizedBox(width: 14),
                 Expanded(child: Text('Nenhum título ainda. Registre o primeiro aporte: um Tesouro, um CDB ou uma LCI.', style: TextStyle(fontSize: 17, color: P.texto))),
               ]),

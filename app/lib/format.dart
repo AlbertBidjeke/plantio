@@ -42,11 +42,13 @@ String monthLong(String ym) => '${_monthsFull[int.parse(ym.substring(5, 7)) - 1]
 /// 2026-12-09 -> dezembro
 String monthName(String iso) => _monthsFull[int.parse(iso.substring(5, 7)) - 1];
 
-/// "1.234,56" ou "1234,5" ou "100" -> centavos
+/// "1.234,56" ou "1234,5" ou "100" -> centavos.
+/// Sem vírgula, o ponto seguido de três números é de milhar, como se escreve no Brasil: "2.000" são dois mil.
 int? parseCents(String s) {
   final t = s.replaceAll('R\$', '').replaceAll(' ', '').trim();
   if (t.isEmpty) return null;
-  final norm = t.contains(',') ? t.replaceAll('.', '').replaceAll(',', '.') : t;
+  final milhar = RegExp(r'^\d{1,3}(\.\d{3})+$').hasMatch(t);
+  final norm = t.contains(',') || milhar ? t.replaceAll('.', '').replaceAll(',', '.') : t;
   final v = double.tryParse(norm);
   if (v == null || v < 0 || v > 1e10) return null;
   return (v * 100).round();

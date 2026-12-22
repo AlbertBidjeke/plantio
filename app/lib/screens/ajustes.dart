@@ -214,6 +214,8 @@ class _AjustesPageState extends State<AjustesPage> {
               Text(
                 'Tudo fica só neste celular: nenhum servidor recebe seus valores. O app nunca pede a senha do banco nem o seu CPF. '
                 'Ele só busca na internet a Selic (Banco Central), a inflação (IBGE) e as atualizações do app. '
+                'Quando você compartilha um comprovante com o Plantio, ele é lido aqui no celular e não fica guardado. '
+                'O leitor é do Google (ML Kit), que recebe só dados técnicos de uso, como o modelo do aparelho e o tempo de leitura, nunca a imagem nem o texto. '
                 'O app trava com a senha do celular depois de 5 minutos parado, e os avisos na tela bloqueada não mostram valores.',
                 style: TextStyle(fontSize: 16, color: P.texto),
               ),

@@ -32,6 +32,7 @@ class Store {
   Store(this.storage, {String Function()? today}) : today = today ?? todayBr;
 
   Map<String, dynamic>? _db;
+  Map<String, dynamic>? _anterior; // como estava antes da última mudança (só na memória), para o Desfazer
   String? _brokenText;
   String? _copiedDay;
   StoreStatus status = StoreStatus.empty;
@@ -76,7 +77,7 @@ class Store {
     for (final m in metas) {
       final prazo = _prazo(m.prazo);
       if (prazo != null && prazo.compareTo(today().substring(0, 7)) < 0) throw StoreError('O prazo de "${m.nome}" já passou');
-      listaMetas.add({'id': proximo++, 'nome': _texto(m.nome, 1, 60, 'nome da meta'), 'alvo_centavos': _inteiro(m.cents, 100, 10000000000, 'valor da meta'), 'prazo': prazo});
+      listaMetas.add({'id': proximo++, 'nome': _texto(m.nome, 1, 60, 'nome da meta'), 'alvo_centavos': _inteiro(m.cents, 100, 10000000000, 'valor da meta'), 'prazo': prazo, 'conferido': true});
     }
     if (status == StoreStatus.broken && _brokenText != null) await storage.write(broken, _brokenText!);
     final db = <String, dynamic>{
@@ -150,7 +151,7 @@ class Store {
       id = _nextId(db);
       (db['titulos'] as List).add({'id': id, ...t});
       for (final m in [primeira, ?saldo]) {
-        movs.add({'id': _nextId(db), 'titulo_id': id, ...m});
+        movs.add({'id': _nextId(db), 'titulo_id': id, ...m, 'conferido': true});
       }
     });
     return id;
@@ -176,7 +177,7 @@ class Store {
         _titulo(db, tituloId);
         final movs = db['movimentos'] as List;
         if (movs.length >= maxMovs) throw const StoreError('Limite de registros atingido');
-        movs.add({'id': _nextId(db), 'titulo_id': tituloId, ...mv});
+        movs.add({'id': _nextId(db), 'titulo_id': tituloId, ...mv, 'conferido': true});
       });
 
   Future<void> editMov(int id, {required String type, required String date, required int cents}) => _change((db) {
@@ -188,7 +189,23 @@ class Store {
         atual
           ..['data'] = mv['data']
           ..['tipo'] = mv['tipo']
-          ..['valor_centavos'] = mv['valor_centavos'];
+          ..['valor_centavos'] = mv['valor_centavos']
+          ..['conferido'] = true;
+      });
+
+  /// Resposta ao aviso de valor suspeito (de um registro ou de uma meta): troca só o valor, ou, sem [cents],
+  /// marca que ele está certo. Não pergunta de novo.
+  Future<void> confereValor({int? movId, int? metaId, int? cents}) => _change((db) {
+        if (movId != null) {
+          final m = _mov(db, movId);
+          if (cents != null) m['valor_centavos'] = _inteiro(cents, 1, 10000000000, 'valor');
+          m['conferido'] = true;
+        } else {
+          final m = (db['metas'] as List).cast<Map<String, dynamic>>().where((m) => m['id'] == metaId).firstOrNull;
+          if (m == null) throw const StoreError('Meta não encontrada');
+          if (cents != null) m['alvo_centavos'] = _inteiro(cents, 100, 10000000000, 'valor da meta');
+          m['conferido'] = true;
+        }
       });
 
   Future<void> deleteMov(int id) => _change((db) {
@@ -215,13 +232,14 @@ class Store {
         m
           ..['nome'] = nome
           ..['alvo_centavos'] = alvo
-          ..['prazo'] = prazo;
+          ..['prazo'] = prazo
+          ..['conferido'] = true;
         saved = id;
         return;
       }
       if (metas.length >= maxMetas) throw const StoreError('Limite de metas atingido');
       saved = _nextId(db);
-      metas.add({'id': saved, 'nome': nome, 'alvo_centavos': alvo, 'prazo': prazo});
+      metas.add({'id': saved, 'nome': nome, 'alvo_centavos': alvo, 'prazo': prazo, 'conferido': true});
     });
     return saved;
   }
@@ -253,6 +271,7 @@ class Store {
     if (status == StoreStatus.broken && _brokenText != null) await storage.write(broken, _brokenText!);
     await _write(db);
     _db = db;
+    _anterior = null;
     status = StoreStatus.ok;
   }
 
@@ -261,6 +280,7 @@ class Store {
     await storage.delete(file);
     await storage.delete(dayCopy);
     _db = null;
+    _anterior = null;
     status = StoreStatus.empty;
   }
 
@@ -273,7 +293,21 @@ class Store {
     final next = jsonDecode(jsonEncode(_need())) as Map<String, dynamic>;
     edit(next);
     await _write(next);
+    _anterior = _db;
     _db = next;
+  }
+
+  /// Identifica o estado de agora; guarde logo depois de uma mudança para poder desfazê-la.
+  Object? get versao => _db;
+
+  /// Volta ao que era antes da mudança que deixou os dados em [versao]. Se algo mudou depois, não desfaz:
+  /// levaria junto a mudança mais nova.
+  Future<void> desfazer(Object? versao) async {
+    final antes = _anterior;
+    if (antes == null || !identical(versao, _db)) throw const StoreError('Os dados já mudaram depois disso. Não dá mais para desfazer.');
+    await _write(antes);
+    _db = antes;
+    _anterior = null;
   }
 
   Future<void> _write(Map<String, dynamic> db) async {
@@ -383,6 +417,7 @@ class Store {
           'nome': _texto(m['nome'], 1, 60, 'nome'),
           'alvo_centavos': _inteiro(m['alvo_centavos'], 100, 10000000000, 'valor da meta'),
           'prazo': _prazo(m['prazo']),
+          if (m['conferido'] == true) 'conferido': true,
         },
     ];
     final metaIds = {for (final m in metas) m['id'] as int};
@@ -397,7 +432,7 @@ class Store {
     for (final m in lista('movimentos', maxMovs)) {
       final dono = _inteiro(m['titulo_id'], 1, 1000000000000, 'título');
       if (!tituloIds.contains(dono)) throw const StoreError('A cópia está incompleta ou estragada.');
-      movs.add({'id': id(m['id']), 'titulo_id': dono, ..._lerMov(Map<String, Object?>.from(m), future: true)});
+      movs.add({'id': id(m['id']), 'titulo_id': dono, ..._lerMov(Map<String, Object?>.from(m), future: true), if (m['conferido'] == true) 'conferido': true});
     }
     for (final t in tituloIds) {
       if (!movs.any((m) => m['titulo_id'] == t && m['tipo'] == 'aplicacao')) throw const StoreError('A cópia está incompleta ou estragada.');

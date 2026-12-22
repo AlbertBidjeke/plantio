@@ -8,12 +8,10 @@ import 'business_days.dart';
 import 'dates.dart';
 import 'model.dart';
 
-/// CDI diário (% ao dia) a partir da Selic diária: o CDI fica cerca de 0,10 ponto ao ano abaixo da Selic.
-double cdiDaily(double selicDailyPct) {
-  final annual = math.pow(1 + selicDailyPct / 100, 252) - 1;
-  final cdiAnnual = math.max(0.0, annual - 0.001);
-  return (math.pow(1 + cdiAnnual, 1 / 252) - 1) * 100;
-}
+/// CDI diário (% ao dia) a partir da Selic diária. A série do Banco Central que o app usa (11) é a Selic
+/// efetiva (over), que já fica cerca de 0,10 ponto abaixo da meta do Copom; o CDI anda junto com ela
+/// (meta 15% -> over 14,90% -> CDI 14,90%). Por isso o CDI é a própria Selic efetiva, sem outro desconto.
+double cdiDaily(double selicDailyPct) => selicDailyPct;
 
 /// Taxa ao ano equivalente a uma taxa diária em % ao dia, em 252 dias úteis (0,0525 -> 0,1415 = 14,15%).
 double annualFromDaily(double dailyPct) => (math.pow(1 + dailyPct / 100, 252) - 1).toDouble();
@@ -147,15 +145,15 @@ class Curves {
     });
   }
 
-  /// Selic de hoje ao ano: média dos últimos 21 dias úteis (0,1490 = 14,90%).
-  double selicAnnualNow() {
-    if (selic.isEmpty) return 0.1;
-    final last = selic.skip(math.max(0, selic.length - 21)).toList();
-    final avg = last.fold(0.0, (a, s) => a + s.rate) / last.length;
-    return annualFromDaily(avg);
-  }
+  /// Selic efetiva de hoje ao ano, a do último dia (0,1365 = 13,65%): é ela que rende no Tesouro Selic.
+  /// Usa o último dia, não uma média, para a conta mudar logo depois de uma decisão do Copom.
+  double selicAnnualNow() => selic.isEmpty ? 0.1 : annualFromDaily(selic.last.rate);
 
-  double cdiAnnualNow() => math.max(0.0, selicAnnualNow() - 0.001);
+  /// A meta do Copom, que é o número das notícias (13,75%): a efetiva mais 0,10, no múltiplo de 0,25 mais perto.
+  double selicMetaNow() => ((selicAnnualNow() * 100 + 0.10) / 0.25).round() * 0.25 / 100;
+
+  /// O CDI anda junto com a Selic efetiva.
+  double cdiAnnualNow() => selicAnnualNow();
 
   /// Rendimento bruto de um mês, hoje, de um jeito de render (0,0105 = 1,05% ao mês).
   double monthlyRate(String indexador, double? taxa) {

@@ -7,4 +7,6 @@
     <style name="NormalTheme" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:windowBackground">?android:colorBackground</item>
     </style>
+    <!-- Tela-ponte do "Compartilhar": transparente, some assim que abre o app -->
+    <style name="Ponte" parent="@android:style/Theme.Translucent.NoTitleBar"/>
 </resources>

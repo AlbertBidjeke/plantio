@@ -73,6 +73,9 @@ class MainActivity : FlutterFragmentActivity() {
                         Reminder.pendingOpen = false
                         result.success(v)
                     }
+                    // --- comprovante compartilhado pelo app do banco ---
+                    "temComprovante" -> result.success(Comprovante.tem())
+                    "lerComprovante" -> comprovante(result)
                     // --- vencimentos dos títulos: 30, 7 e 1 dia antes (sem valores) ---
                     "setMaturities" -> {
                         val list = call.argument<List<Map<String, Any?>>>("lista") ?: emptyList()
@@ -126,6 +129,20 @@ class MainActivity : FlutterFragmentActivity() {
                 runOnUiThread { result.success(r) }
             } catch (e: Exception) {
                 runOnUiThread { result.error("rede", e.message, null) }
+            }
+        }.start()
+    }
+
+    /** Lê o comprovante fora da tela principal; o erro já vem com a mensagem para a pessoa. */
+    private fun comprovante(result: MethodChannel.Result) {
+        Thread {
+            try {
+                val t = Comprovante.texto(applicationContext)
+                runOnUiThread { result.success(t) }
+            } catch (e: IllegalStateException) {
+                runOnUiThread { result.error("comprovante", e.message, null) }
+            } catch (_: Throwable) {
+                runOnUiThread { result.error("comprovante", "Não consegui ler o comprovante.", null) }
             }
         }.start()
     }

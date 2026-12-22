@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../carteira.dart';
+import '../conferencia.dart';
 import '../config.dart';
 import '../dates.dart';
 import '../format.dart';
@@ -8,6 +9,7 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ajustes.dart';
+import 'conferir.dart';
 import 'copia.dart';
 import 'titulo_page.dart';
 
@@ -38,6 +40,7 @@ class InicioPage extends StatelessWidget {
             if (b.share >= 0.8) b,
         ];
         final antigos = c.needBalance();
+        final suspeitos = valoresSuspeitos(d);
         // quem quer juntar para metas vê as metas logo depois do total; quem quer renda, a renda
         final focoMetas = d.pessoa.objetivo == 'metas';
         List<Widget> rendaCard() => [
@@ -83,26 +86,34 @@ class InicioPage extends StatelessWidget {
             Box(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
               onTap: () => goTo(2),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(m.meta.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
-                      ),
-                      Text(
-                        '${(m.progress * 100).floor()}%',
-                        style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Bar(m.progress, color: P.dourado, height: 10),
-                  const SizedBox(height: 10),
-                  Text(
-                    discreet.value ? 'Valores escondidos' : '${money0(m.value)} de ${money0(m.meta.alvo)}${m.meta.prazo == null ? '' : ' · ${monthShort(m.meta.prazo!)}'}',
-                    style: const TextStyle(fontSize: 16, color: P.apagado),
+                  Casinha(m.progress, size: 64),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(m.meta.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            ),
+                            Text(
+                              '${(m.progress * 100).floor()}%',
+                              style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Bar(m.progress, color: P.dourado, height: 10),
+                        const SizedBox(height: 10),
+                        Text(
+                          discreet.value ? 'Valores escondidos' : '${money0(m.value)} de ${money0(m.meta.alvo)}${m.meta.prazo == null ? '' : ' · ${monthShort(m.meta.prazo!)}'}',
+                          style: const TextStyle(fontSize: 16, color: P.apagado),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -193,6 +204,14 @@ class InicioPage extends StatelessWidget {
                   ],
                 ),
               ),
+              // valor gravado errado estraga todas as contas: vem antes de tudo
+              if (suspeitos.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                if (discreet.value)
+                  const Notice(icon: Icons.rule, title: 'Há um valor para conferir', text: 'Toque no olho, no alto da tela, para mostrar os valores.')
+                else
+                  ConferirValores(s, suspeitos),
+              ],
               if (focoMetas) ...metasCard() else ...rendaCard(),
               // --- avisos ---
               for (final t in vencendo) ...[
@@ -251,7 +270,7 @@ class InicioPage extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
                 child: Row(
                   children: [
-                    const Mascot(size: 48),
+                    Mascot(size: 72, cena: c.contributedThisMonth() ? Cena.comemorando : Cena.regando),
                     const SizedBox(width: 14),
                     Expanded(
                       child: Text.rich(

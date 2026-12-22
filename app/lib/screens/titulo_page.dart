@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
+import '../conferencia.dart';
 import '../dates.dart';
 import '../format.dart';
 import '../model.dart';
@@ -47,7 +48,7 @@ class _Body extends StatelessWidget {
     if (!context.mounted) return;
     if (err != null) return showMsg(context, err);
     Navigator.pop(context);
-    showMsg(context, 'Título apagado.');
+    showDesfazer(context, s, 'Título apagado.');
   }
 
   @override
@@ -166,19 +167,29 @@ class _Body extends StatelessWidget {
       );
 }
 
+/// Abre a correção de um registro, já com o valor provável no campo (se houver).
+Future<void> corrigeMov(BuildContext context, AppState s, Titulo t, Mov mov, {int? sugestao}) => showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      backgroundColor: P.creme,
+      builder: (_) => _MovSheet(s, t, tipo: mov.tipo, mov: mov, sugestao: sugestao),
+    );
+
 /// Resgate, saldo do extrato, ou correção de um registro.
 class _MovSheet extends StatefulWidget {
   final AppState s;
   final Titulo t;
   final String tipo;
   final Mov? mov;
-  const _MovSheet(this.s, this.t, {required this.tipo, this.mov});
+  final int? sugestao;
+  const _MovSheet(this.s, this.t, {required this.tipo, this.mov, this.sugestao});
   @override
   State<_MovSheet> createState() => _MovSheetState();
 }
 
 class _MovSheetState extends State<_MovSheet> {
-  late final _valor = TextEditingController(text: widget.mov == null ? '' : (widget.mov!.cents / 100).toStringAsFixed(2).replaceAll('.', ','));
+  late final _valor = TextEditingController(text: widget.mov == null ? '' : ((widget.sugestao ?? widget.mov!.cents) / 100).toStringAsFixed(2).replaceAll('.', ','));
   late String _data = widget.mov?.data ?? widget.s.data!.hoje;
   bool _busy = false;
 
@@ -193,6 +204,7 @@ class _MovSheetState extends State<_MovSheet> {
     final saldo = widget.tipo == 'saldo';
     if (cents == null || (!saldo && cents <= 0)) return showMsg(context, 'Digite o valor.');
     final s = widget.s;
+    if (widget.tipo == 'aplicacao' && (!await confereValor(context, cents, s.data!.movs, ignorar: widget.mov?.id) || !mounted)) return;
     setState(() => _busy = true);
     final err = await s.run(() => widget.mov == null
         ? s.store.addMov(widget.t.id, type: widget.tipo, date: _data, cents: cents)
@@ -201,6 +213,7 @@ class _MovSheetState extends State<_MovSheet> {
     setState(() => _busy = false);
     if (err != null) return showMsg(context, err);
     Navigator.pop(context);
+    if (widget.mov != null) showDesfazer(context, s, 'Registro corrigido.');
   }
 
   Future<void> _delete() async {
@@ -212,6 +225,7 @@ class _MovSheetState extends State<_MovSheet> {
     setState(() => _busy = false);
     if (err != null) return showMsg(context, err);
     Navigator.pop(context);
+    showDesfazer(context, s, 'Registro apagado.');
   }
 
   @override

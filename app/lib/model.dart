@@ -111,10 +111,12 @@ class Mov {
   final String data, tipo;
   final int cents;
   final String origem;
-  const Mov(this.id, this.tituloId, this.data, this.tipo, this.cents, [this.origem = 'manual']);
+  /// O valor já passou pela conferência (ao digitar, ou a pessoa disse que está certo). Registros de versões antigas não têm.
+  final bool conferido;
+  const Mov(this.id, this.tituloId, this.data, this.tipo, this.cents, [this.origem = 'manual', this.conferido = false]);
   double get valor => cents / 100;
   factory Mov.fromJson(Map<String, dynamic> j) =>
-      Mov(j['id'] as int, j['titulo_id'] as int, j['data'] as String, j['tipo'] as String, (j['valor_centavos'] as num).toInt(), (j['origem'] as String?) ?? 'manual');
+      Mov(j['id'] as int, j['titulo_id'] as int, j['data'] as String, j['tipo'] as String, (j['valor_centavos'] as num).toInt(), (j['origem'] as String?) ?? 'manual', j['conferido'] == true);
 }
 
 class Meta {
@@ -122,9 +124,10 @@ class Meta {
   final String nome;
   final int alvoCents;
   final String? prazo; // AAAA-MM
-  const Meta(this.id, this.nome, this.alvoCents, this.prazo);
+  final bool conferido; // como em [Mov.conferido]
+  const Meta(this.id, this.nome, this.alvoCents, this.prazo, [this.conferido = false]);
   double get alvo => alvoCents / 100;
-  factory Meta.fromJson(Map<String, dynamic> j) => Meta(j['id'] as int, j['nome'] as String, (j['alvo_centavos'] as num).toInt(), j['prazo'] as String?);
+  factory Meta.fromJson(Map<String, dynamic> j) => Meta(j['id'] as int, j['nome'] as String, (j['alvo_centavos'] as num).toInt(), j['prazo'] as String?, j['conferido'] == true);
 }
 
 /// Selic de um dia útil (% ao dia).

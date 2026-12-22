@@ -37,6 +37,21 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- "Compartilhar" do app do banco: recebe o comprovante (imagem, PDF ou texto) e abre o Plantio -->
+        <activity
+            android:name=".ReceberActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Ponte">
+            <intent-filter android:label="Registrar no Plantio">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="application/pdf"/>
+                <data android:mimeType="text/plain"/>
+            </intent-filter>
+        </activity>
         <!-- Lembrete e vencimentos: disparam na hora marcada e se reagendam depois de reiniciar o celular -->
         <receiver android:name=".ReminderReceiver" android:exported="true">
             <intent-filter>

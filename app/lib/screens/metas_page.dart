@@ -63,7 +63,7 @@ class MetasPage extends StatelessWidget {
               color: P.avisoFundo,
               border: P.avisoBorda,
               child: Row(children: [
-                const Mascot(size: 48),
+                const Mascot(size: 72, cena: Cena.construindo),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text.rich(
@@ -88,6 +88,8 @@ class MetasPage extends StatelessWidget {
               ),
             ),
           for (final m in infos) ...[_MetaCard(s, m), const SizedBox(height: 12)],
+          if (infos.isNotEmpty)
+            const Text('A casinha cresce com a sua meta e fica pronta nos 100%.', style: TextStyle(fontSize: 15, color: P.apagado)),
         ]),
       );
     });
@@ -111,17 +113,20 @@ class _MetaCard extends StatelessWidget {
     return Box(
       onTap: () => editMeta(context, s, meta: m.meta),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Casinha(m.progress, size: 88),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(m.meta.nome, style: Theme.of(context).textTheme.titleLarge),
               if (m.meta.prazo != null) Text('até ${monthLong(m.meta.prazo!)}', style: const TextStyle(fontSize: 16, color: P.apagado)),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(color: cor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
+                child: Text(status, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cor)),
+              ),
             ]),
-          ),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(color: cor.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(20)),
-            child: Text(status, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: cor)),
           ),
         ]),
         const SizedBox(height: 12),
@@ -153,25 +158,27 @@ class _MetaCard extends StatelessWidget {
 }
 
 /// Criar ou editar uma meta.
-Future<void> editMeta(BuildContext context, AppState s, {Meta? meta}) => showModalBottomSheet(
+/// [sugestao]: valor provável, em centavos, quando o gravado parece errado.
+Future<void> editMeta(BuildContext context, AppState s, {Meta? meta, int? sugestao}) => showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       backgroundColor: P.creme,
-      builder: (_) => _MetaSheet(s, meta),
+      builder: (_) => _MetaSheet(s, meta, sugestao: sugestao),
     );
 
 class _MetaSheet extends StatefulWidget {
   final AppState s;
   final Meta? meta;
-  const _MetaSheet(this.s, this.meta);
+  final int? sugestao;
+  const _MetaSheet(this.s, this.meta, {this.sugestao});
   @override
   State<_MetaSheet> createState() => _MetaSheetState();
 }
 
 class _MetaSheetState extends State<_MetaSheet> {
   late final _nome = TextEditingController(text: widget.meta?.nome ?? '');
-  late final _alvo = TextEditingController(text: widget.meta == null ? '' : (widget.meta!.alvoCents ~/ 100).toString());
+  late final _alvo = TextEditingController(text: widget.meta == null ? '' : ((widget.sugestao ?? widget.meta!.alvoCents) ~/ 100).toString());
   late String? _prazo = widget.meta?.prazo;
   bool _busy = false;
 
@@ -202,6 +209,7 @@ class _MetaSheetState extends State<_MetaSheet> {
     if (!mounted) return;
     if (err != null) return showMsg(context, err);
     Navigator.pop(context);
+    showDesfazer(context, s, 'Meta apagada.');
   }
 
   @override

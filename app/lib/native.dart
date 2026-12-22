@@ -37,6 +37,16 @@ class Native {
     await _ch.invokeMethod<bool>('setMaturities', {'lista': list});
   }
 
+  /// Há um comprovante compartilhado pelo app do banco esperando para ser lido?
+  static Future<bool> temComprovante() async {
+    if (!available) return false;
+    return await _ch.invokeMethod<bool>('temComprovante') ?? false;
+  }
+
+  /// O texto do comprovante, lido no próprio celular (consome o comprovante; nada fica guardado).
+  /// Se não der para ler, a [PlatformException] traz a mensagem para a pessoa.
+  static Future<String?> lerComprovante() => _ch.invokeMethod<String>('lerComprovante');
+
   static Future<Map<String, dynamic>> appInfo() async {
     if (!available) return {'version': 'web', 'abi': ''};
     return (await _ch.invokeMapMethod<String, dynamic>('appInfo')) ?? {};

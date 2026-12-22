@@ -69,4 +69,6 @@ dependencies {
     implementation("androidx.core:core:1.13.1")
     // Temas AppCompat para o diálogo de desbloqueio
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Ler o texto do comprovante no próprio celular (o modelo vai dentro do APK; sem chave e sem internet)
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }
