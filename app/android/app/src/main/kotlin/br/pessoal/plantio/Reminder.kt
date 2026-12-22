@@ -75,7 +75,7 @@ object Reminder {
             .setSmallIcon(R.drawable.ic_stat_plantio)
             .setColor(0xFF0F2340.toInt())
             .setContentTitle("Hora de plantar: aporte de $month")
-            .setContentText("Toque para registrar o que você aplicou.")
+            .setContentText("Toque para confirmar o que você aplicou.")
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()

@@ -43,9 +43,10 @@ void main() {
     await abre(t, s, 'Comprovante de aplicação\nCDB\nValor aplicado R\$ 2.000,00\n110% do CDI\nEmissor Banco Sofisa S.A.\nData da aplicação 21/12/2026');
     expect(find.text('Li o seu comprovante'), findsOneWidget);
     expect(find.textContaining('Não achei o vencimento'), findsOneWidget);
-    for (final x in ['2.000,00', '110', 'Sofisa', 'CDB Sofisa']) {
+    for (final x in ['2.000,00', '110', 'Sofisa']) {
       expect(find.widgetWithText(TextField, x), findsOneWidget, reason: x);
     }
+    expect(find.textContaining('CDB Sofisa · juros só no fim'), findsOneWidget);
     await t.tap(find.text('Salvar aporte'));
     await t.pump();
     expect(find.text('Escolha a data de vencimento.'), findsOneWidget);

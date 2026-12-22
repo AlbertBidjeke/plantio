@@ -39,6 +39,9 @@ void main() {
     await t.tap(find.text('LCI / LCA'));
     await t.pumpAndSettle();
     expect(find.textContaining('pagam 5%'), findsOneWidget);
+    expect(find.byType(Switch), findsNothing); // o caso raro fica nos detalhes
+    await t.tap(find.text('Mais detalhes'));
+    await t.pumpAndSettle();
     await t.tap(find.byType(Switch));
     await t.pumpAndSettle();
     expect(t.widget<Switch>(find.byType(Switch)).value, isTrue);
@@ -51,7 +54,8 @@ void main() {
 
   testWidgets('taxa alta avisa enquanto digita, sem impedir de salvar', (t) async {
     await abre(t, '2026-12-22');
-    final taxa = find.widgetWithText(TextField, '100');
+    final taxa = find.widgetWithText(TextField, 'Quantos % do CDI?');
+    expect(t.widget<TextField>(taxa).controller!.text, isEmpty);
     await t.enterText(taxa, '130');
     await t.pumpAndSettle();
     expect(find.text('Taxa bem acima do comum'), findsOneWidget);

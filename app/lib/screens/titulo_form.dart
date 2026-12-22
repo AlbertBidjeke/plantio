@@ -13,7 +13,7 @@ import '../widgets.dart';
 class TituloDraft {
   String produto = 'cdb';
   String indexador = 'cdi';
-  final taxa = TextEditingController(text: '100');
+  final taxa = TextEditingController(); // vazia: uma taxa que ninguém digitou passaria despercebida
   final banco = TextEditingController();
   final nome = TextEditingController();
   String? vencimento;
@@ -129,13 +129,16 @@ class TituloForm extends StatefulWidget {
   final String? aplicadoEm;
   /// O título já tem resgates registrados: se algum era de juros, passaria a contar duas vezes.
   final bool temResgate;
-  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.ipca12m, this.aplicadoEm, this.temResgate = false, this.onChanged});
+  /// Título novo: só o essencial à vista; o resto fica em "Mais detalhes".
+  final bool curto;
+  const TituloForm({super.key, required this.draft, required this.metas, required this.hoje, this.selicMeta, this.ipca12m, this.aplicadoEm, this.temResgate = false, this.curto = false, this.onChanged});
   @override
   State<TituloForm> createState() => _TituloFormState();
 }
 
 class _TituloFormState extends State<TituloForm> {
   TituloDraft get d => widget.draft;
+  late bool _mais = !widget.curto;
 
   @override
   void setState(VoidCallback fn) {
@@ -148,7 +151,7 @@ class _TituloFormState extends State<TituloForm> {
         final ok = indexadoresDe[p]!;
         if (!ok.contains(d.indexador)) {
           d.indexador = ok.first;
-          d.taxa.text = d.indexador == 'cdi' ? '100' : '';
+          d.taxa.clear();
         }
         _nome();
       });
@@ -237,7 +240,7 @@ class _TituloFormState extends State<TituloForm> {
           showSelectedIcon: false,
           onSelectionChanged: (v) => setState(() {
             d.indexador = v.first;
-            d.taxa.text = d.indexador == 'cdi' ? '100' : '';
+            d.taxa.clear();
           }),
         ),
       ],
@@ -257,13 +260,6 @@ class _TituloFormState extends State<TituloForm> {
       if (d.produto == 'lci_lca' && (widget.aplicadoEm ?? '').compareTo(lciPagaDesde) >= 0) ...[
         const SizedBox(height: 14),
         const Text('LCI e LCA emitidas a partir de 2027 pagam 5% de imposto sobre o rendimento.', style: TextStyle(fontSize: 16, color: P.apagado)),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          value: d.emissaoAntiga,
-          onChanged: (v) => setState(() => d.emissaoAntiga = v),
-          title: const Text('Foi emitida até 2026', style: TextStyle(fontSize: 18)),
-          subtitle: const Text('Só se você comprou de outra pessoa, pela corretora. Essa continua sem imposto.', style: TextStyle(fontSize: 15)),
-        ),
       ],
       if (d.produto == 'tesouro_reserva')
         const Padding(
@@ -298,6 +294,69 @@ class _TituloFormState extends State<TituloForm> {
           }),
         ),
       ],
+      if (!d.tesouro) ..._banco(),
+      if (widget.curto) ...[
+        const SizedBox(height: 14),
+        InkWell(
+          onTap: () => setState(() => _mais = !_mais),
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Mais detalhes', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: P.douradoTexto)),
+                  if (!_mais) Text(_resumo(), style: const TextStyle(fontSize: 16, color: P.apagado)),
+                ]),
+              ),
+              Icon(_mais ? Icons.expand_less : Icons.expand_more, size: 30, color: P.douradoTexto),
+            ]),
+          ),
+        ),
+      ],
+      if (_mais) ..._detalhes(),
+    ]);
+  }
+
+  /// O que vale enquanto a pessoa não abre os detalhes.
+  String _resumo() => [
+        d.nome.text.trim().isEmpty ? d.sugestao() : d.nome.text.trim(),
+        if (jurosDe(d.produto).isNotEmpty) switch (d.jurosPagos) { 'mensal' => 'juros todo mês', 'semestral' => 'juros a cada seis meses', _ => 'juros só no fim' },
+        if (podePrenderDe(d.produto))
+          switch (d.saque) {
+            null => 'resgate: não sei quando',
+            saqueSempre => 'resgate em qualquer dia',
+            saqueNoVencimento => 'resgate só no vencimento',
+            _ => d.saqueDe == null ? 'resgate depois de uma data' : 'resgate a partir de ${dateBr(d.saqueDe!)}',
+          },
+        'para: ${widget.metas.where((m) => m.id == d.metaId).firstOrNull?.nome ?? 'renda mensal'}',
+      ].join(' · ');
+
+  List<Widget> _banco() => [
+      const SizedBox(height: 18),
+      TextField(
+        controller: d.banco,
+        textCapitalization: TextCapitalization.words,
+        style: const TextStyle(fontSize: 20),
+        inputFormatters: [LengthLimitingTextInputFormatter(60)],
+        decoration: InputDecoration(
+          labelText: d.tesouro ? 'Corretora (opcional)' : 'Banco',
+          helperText: d.tesouro ? 'O Tesouro é garantido pelo governo.' : 'Quem emitiu o título. Conta para a garantia do FGC.',
+          helperMaxLines: 2,
+        ),
+        onChanged: (_) => setState(_nome),
+      ),
+      ];
+
+  List<Widget> _detalhes() => [
+        if (d.produto == 'lci_lca' && (widget.aplicadoEm ?? '').compareTo(lciPagaDesde) >= 0)
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          value: d.emissaoAntiga,
+          onChanged: (v) => setState(() => d.emissaoAntiga = v),
+          title: const Text('Foi emitida até 2026', style: TextStyle(fontSize: 18)),
+          subtitle: const Text('Só se você comprou de outra pessoa, pela corretora. Essa continua sem imposto.', style: TextStyle(fontSize: 15)),
+        ),
       if (jurosDe(d.produto) case final opcoes when opcoes.isNotEmpty) ...[
         const SizedBox(height: 18),
         const Text('Quando ele paga os juros?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -354,19 +413,7 @@ class _TituloFormState extends State<TituloForm> {
           DateField(label: 'Livre a partir de', typed: true, value: d.saqueDe, first: '2000-01-01', last: '2090-12-31', onChanged: (v) => setState(() => d.saqueDe = v)),
         ],
       ],
-      const SizedBox(height: 18),
-      TextField(
-        controller: d.banco,
-        textCapitalization: TextCapitalization.words,
-        style: const TextStyle(fontSize: 20),
-        inputFormatters: [LengthLimitingTextInputFormatter(60)],
-        decoration: InputDecoration(
-          labelText: d.tesouro ? 'Corretora (opcional)' : 'Banco',
-          helperText: d.tesouro ? 'O Tesouro é garantido pelo governo.' : 'Quem emitiu o título. Conta para a garantia do FGC.',
-          helperMaxLines: 2,
-        ),
-        onChanged: (_) => setState(_nome),
-      ),
+      if (d.tesouro) ..._banco(),
       const SizedBox(height: 18),
       TextField(
         controller: d.nome,
@@ -374,7 +421,7 @@ class _TituloFormState extends State<TituloForm> {
         style: const TextStyle(fontSize: 20),
         inputFormatters: [LengthLimitingTextInputFormatter(60)],
         decoration: const InputDecoration(labelText: 'Nome do título', helperText: 'Como ele vai aparecer na carteira.'),
-        onChanged: (_) => d.nomeEditado = true,
+        onChanged: (_) => setState(() => d.nomeEditado = true),
       ),
       const SizedBox(height: 22),
       const Text('Para qual objetivo?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
@@ -387,7 +434,6 @@ class _TituloFormState extends State<TituloForm> {
           for (final m in widget.metas) RadioListTile<int?>(value: m.id, title: Text(m.nome)),
         ]),
       ),
-    ]);
-  }
+      ];
 }
 

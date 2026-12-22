@@ -36,11 +36,17 @@ class _ResgatePageState extends State<ResgatePage> {
   late bool _liquido; // o valor digitado é o que caiu na conta (senão, o bruto do extrato)
   late bool _tudo;
   String? _auto; // o que "Resgatei tudo" preencheu: muda junto com a data, até a pessoa digitar outro valor
+  late final (String, String, bool) _inicio;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
+    _abre();
+    _inicio = (_valor.text, _data, _tudo);
+  }
+
+  void _abre() {
     final hoje = widget.s.data!.hoje, m = mov;
     if (m != null) {
       _data = m.data;
@@ -144,7 +150,10 @@ class _ResgatePageState extends State<ResgatePage> {
   Widget build(BuildContext context) {
     final d = widget.s.data!, vale = _vale;
     final isento = _calc.irLongoPrazo(_data) == 0; // sem imposto, bruto e líquido são o mesmo
-    return Scaffold(
+    return SairSemSalvar(
+      mudou: () => mov == null ? _valor.text.trim().isNotEmpty && _valor.text != _auto : (_valor.text, _data, _tudo) != _inicio,
+      ocupado: _busy,
+      child: Scaffold(
       appBar: AppBar(title: Text(mov == null ? 'Registrar resgate' : 'Corrigir resgate')),
       body: SafeArea(
         child: Discreet(builder: (context) {
@@ -206,6 +215,7 @@ class _ResgatePageState extends State<ResgatePage> {
             ],
           ]);
         }),
+      ),
       ),
     );
   }

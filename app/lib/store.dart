@@ -140,7 +140,7 @@ class Store {
   // ------------------------------------------------------------------ títulos
 
   /// Título novo, já com a primeira aplicação (e, se veio, o saldo de hoje do extrato). Devolve o id.
-  Future<int> createTitulo(Map<String, Object?> titulo, {required String date, required int cents, int? balanceCents, String? balanceDate}) async {
+  Future<int> createTitulo(Map<String, Object?> titulo, {required String date, required int cents, int? balanceCents, String? balanceDate, Aprendido? aprendido}) async {
     late int id;
     await _change((db) {
       final t = _lerTitulo(titulo, _metaIds(db));
@@ -157,6 +157,7 @@ class Store {
       for (final m in [primeira, ?saldo]) {
         movs.add({'id': _nextId(db), 'titulo_id': id, ...m, 'conferido': true});
       }
+      if (aprendido != null) db['leitura'] = aprendido.toJson();
     });
     return id;
   }
@@ -187,12 +188,14 @@ class Store {
   // ------------------------------------------------------------------ aplicações, resgates e saldos
 
   /// [type]: aplicacao, resgate ou saldo. [tudo]: o resgate zerou o título.
-  Future<void> addMov(int tituloId, {required String type, required String date, required int cents, bool tudo = false}) => _change((db) {
+  /// [aprendido]: o que as correções ensinaram sobre o comprovante, gravado junto (desfazer volta os dois).
+  Future<void> addMov(int tituloId, {required String type, required String date, required int cents, bool tudo = false, Aprendido? aprendido}) => _change((db) {
         final mv = _lerMov({'tipo': type, 'data': date, 'valor_centavos': cents, 'tudo': tudo});
         _titulo(db, tituloId);
         final movs = db['movimentos'] as List;
         if (movs.length >= maxMovs) throw const StoreError('Limite de registros atingido');
         movs.add({'id': _nextId(db), 'titulo_id': tituloId, ...mv, 'conferido': true});
+        if (aprendido != null) db['leitura'] = aprendido.toJson();
       });
 
   Future<void> editMov(int id, {required String type, required String date, required int cents, bool tudo = false}) => _change((db) {

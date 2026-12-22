@@ -250,17 +250,14 @@ class Carteira {
     ]..sort((a, b) => a.vencimento!.compareTo(b.vencimento!));
   }
 
-  /// Títulos com aplicação perto de cair na próxima faixa do IR (até [days] dias), para quem pensa em resgatar.
+  /// Títulos perto de cair na próxima faixa do IR (até [days] dias), para quem pensa em resgatar: vale a aplicação mais
+  /// antiga, que é a primeira a sair.
   List<(Titulo, int)> irSoon({int days = 15}) {
     final out = <(Titulo, int)>[];
     for (final t in d.titulos) {
       if (!t.tabelaRegressiva || snapOf(t).gross <= 0.005) continue;
-      int? best;
-      for (final date in calcs[t.id]!.openLotDates(hoje)) {
-        final n = daysToNextIrBracket(daysBetween(date, hoje));
-        if (n != null && n <= days && (best == null || n < best)) best = n;
-      }
-      if (best != null) out.add((t, best));
+      final n = daysToNextIrBracket(daysBetween(calcs[t.id]!.openLotDates(hoje).first, hoje));
+      if (n != null && n <= days) out.add((t, n));
     }
     return out;
   }

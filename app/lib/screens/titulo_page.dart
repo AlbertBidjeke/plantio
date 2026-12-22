@@ -1,11 +1,12 @@
 // Um título: quanto vale, o imposto se sacar hoje, quanto rende por mês, o histórico e os botões
 // de aplicar mais, resgatar e informar o saldo do extrato.
 
+import 'dart:convert';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../calc.dart';
 import '../conferencia.dart';
-import '../dates.dart';
 import '../format.dart';
 import '../model.dart';
 import '../state.dart';
@@ -79,7 +80,6 @@ class _Body extends StatelessWidget {
           final mensal = snap.gross * c.netMonthlyRate(t);
           final dates = calc.openLotDates(d.hoje);
           final lciPaga = dates.any((x) => (t.irFixo(x) ?? 0) > 0);
-          final ir = c.irSoon(days: 400).where((x) => x.$1.id == t.id).firstOrNull;
           return ListView(padding: const EdgeInsets.fromLTRB(20, 4, 20, 32), children: [
             Text('${t.tipoNome} · ${t.rendeComo}', style: const TextStyle(fontSize: 18, color: P.texto)),
             Text(
@@ -115,10 +115,7 @@ class _Body extends StatelessWidget {
             if (t.tabelaRegressiva && dates.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
-                ir == null
-                    ? 'O imposto deste título já está na menor faixa (15%).'
-                    : 'O imposto cai de ${(irRate(daysBetween(dates.first, d.hoje)) * 100).toStringAsFixed(1).replaceAll('.0', '').replaceAll('.', ',')}% '
-                        'para a próxima faixa em ${ir.$2} ${ir.$2 == 1 ? 'dia' : 'dias'}. Quanto mais tempo, menos imposto: 22,5% até 6 meses, 15% depois de 2 anos.',
+                fraseFaixaIr(dates, d.hoje),
                 style: const TextStyle(fontSize: 16, color: P.apagado),
               ),
             ],
@@ -293,7 +290,16 @@ class _EditTitulo extends StatefulWidget {
 
 class _EditTituloState extends State<_EditTitulo> {
   late final _draft = TituloDraft.of(widget.t);
+  late final _inicio = _estado();
   bool _busy = false;
+
+  String _estado() => jsonEncode([_draft.toJson(), _draft.taxa.text, _draft.nome.text]);
+
+  @override
+  void initState() {
+    super.initState();
+    _inicio; // guarda como estava ao abrir
+  }
 
   @override
   void dispose() {
@@ -314,7 +320,10 @@ class _EditTituloState extends State<_EditTitulo> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => SairSemSalvar(
+      mudou: () => _estado() != _inicio,
+      ocupado: _busy,
+      child: Scaffold(
         appBar: AppBar(title: const Text('Editar título')),
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
@@ -329,5 +338,5 @@ class _EditTituloState extends State<_EditTitulo> {
             FilledButton(onPressed: _busy ? null : _save, child: const Text('Salvar')),
           ]),
         ),
-      );
+      ));
 }

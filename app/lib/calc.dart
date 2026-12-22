@@ -24,6 +24,20 @@ double irRate(int days) {
   return 0.15;
 }
 
+/// O que esperar do imposto de um título pela tabela regressiva. [datas]: quando foi feita cada aplicação aberta.
+String fraseFaixaIr(List<String> datas, String hoje) {
+  final dias = {for (final d in datas) daysBetween(d, hoje)};
+  final (int n, int de)? prox = [for (final x in dias) if (daysToNextIrBracket(x) case final n?) (n, x)].fold(null, (a, b) => a == null || b.$1 < a.$1 ? b : a);
+  if (prox == null) return 'O imposto deste título já está na menor faixa (15%).';
+  String pc(double r) => '${(r * 100).toStringAsFixed(1).replaceAll('.0', '').replaceAll('.', ',')}%';
+  final (n, x) = prox;
+  final de = pc(irRate(x)), para = pc(irRate(x + n)), quando = 'em $n ${n == 1 ? 'dia' : 'dias'}';
+  final fim = para == '15%' ? 'É a menor faixa.' : 'Depois de 2 anos, fica em 15%.';
+  return dias.length == 1
+      ? 'O imposto cai de $de para $para $quando. $fim'
+      : 'Uma parte do que você aplicou passa a pagar menos imposto $quando: $para em vez de $de. Cada aplicação conta o seu próprio tempo, e a menor faixa é de 15%.';
+}
+
 /// IR de longo prazo, usado na renda mensal (o dinheiro que fica mais de 2 anos paga 15%).
 const longTermIr = 0.15;
 

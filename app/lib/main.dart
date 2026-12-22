@@ -18,6 +18,7 @@ import 'screens/inicio.dart';
 import 'screens/boas_vindas.dart';
 import 'screens/dicas_page.dart';
 import 'screens/metas_page.dart';
+import 'screens/registrar.dart';
 import 'screens/renda_page.dart';
 import 'state.dart';
 import 'theme.dart';
@@ -263,7 +264,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> _fromReminder() async {
     if (s.data == null) return;
-    if (await Native.openedFromReminder() && mounted) openAporte(context, s);
+    if (await Native.openedFromReminder() && mounted) openAporte(context, s, lembrete: true);
   }
 
   Future<void> _checkUpdate() async {
@@ -304,15 +305,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ];
     return Scaffold(
       body: SafeArea(bottom: false, child: IndexedStack(index: _tab, children: pages)),
-      // Registrar aporte: um balão sempre à mão, em qualquer aba
+      // Registrar aporte ou resgate: um balão sempre à mão, em qualquer aba
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => openAporte(context, s),
+        onPressed: () => openRegistrar(context, s),
         backgroundColor: P.dourado,
         foregroundColor: P.marinho,
         elevation: 4,
         icon: const Icon(Icons.add, size: 28),
-        label: const Text('Aporte', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
-        tooltip: 'Registrar aporte',
+        label: const Text('Registrar', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+        tooltip: 'Registrar aporte ou resgate',
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,

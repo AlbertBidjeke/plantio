@@ -239,6 +239,25 @@ Future<bool> confirm(BuildContext context, String title, String text, {String ye
     ) ??
     false;
 
+/// Tela com campos: ao fechar sem salvar, pergunta antes, se a pessoa já preencheu alguma coisa.
+class SairSemSalvar extends StatelessWidget {
+  final bool Function() mudou;
+  final bool ocupado; // gravando: espera terminar
+  final Widget child;
+  const SairSemSalvar({super.key, required this.mudou, this.ocupado = false, required this.child});
+  @override
+  Widget build(BuildContext context) => PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (saiu, _) async {
+          if (saiu || ocupado) return;
+          final nav = Navigator.of(context);
+          if (mudou() && !await confirm(context, 'Sair sem salvar?', 'O que você preencheu aqui vai se perder.', yes: 'Sair', no: 'Continuar aqui')) return;
+          if (nav.mounted) nav.pop();
+        },
+        child: child,
+      );
+}
+
 /// Atalhos de valor embaixo de um campo: um toque preenche. O que está escrito no campo fica marcado.
 class QuickValues extends StatelessWidget {
   final TextEditingController controller;
