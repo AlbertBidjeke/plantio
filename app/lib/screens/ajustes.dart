@@ -4,11 +4,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../aprendizado.dart';
 import '../format.dart';
+import '../model.dart';
 import '../native.dart';
 import '../state.dart';
 import '../theme.dart';
 import '../update.dart';
 import '../widgets.dart';
+import 'consultor.dart';
 import 'copia.dart';
 
 class AjustesPage extends StatefulWidget {
@@ -217,6 +219,26 @@ class _AjustesPageState extends State<AjustesPage> {
             ]),
           ),
           const SizedBox(height: 16),
+          Box(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              minTileHeight: 72,
+              leading: const Icon(Icons.handshake_outlined, size: 30, color: P.douradoTexto),
+              title: const Text('Acompanhamento com consultor'),
+              subtitle: Text(
+                switch (s.data!.consultor) {
+                  null => 'Monte um relatório da carteira para quem orienta você.',
+                  Consultor(:final nome, ultimo: null) => nome,
+                  Consultor(:final nome, :final ultimo?) => '$nome · último relatório em ${dateBr(ultimo)}',
+                },
+                style: const TextStyle(fontSize: 16),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => openConsultor(context, s).then((_) => mounted ? setState(() {}) : null),
+            ),
+          ),
+          const SizedBox(height: 16),
           const Box(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Seus dados', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
@@ -224,6 +246,7 @@ class _AjustesPageState extends State<AjustesPage> {
               Text(
                 'Tudo fica só neste celular: nenhum servidor recebe seus valores. O app nunca pede a senha do banco nem o seu CPF. '
                 'Ele só busca na internet a Selic (Banco Central), a inflação (IBGE) e as atualizações do app. '
+                'O relatório para o consultor é montado aqui e só sai quando você mesmo envia. '
                 'Quando você compartilha um comprovante com o Plantio, ele é lido aqui no celular e não fica guardado: das suas correções, o app guarda só onde fica cada campo. '
                 'O leitor é do Google (ML Kit), que recebe só dados técnicos de uso, como o modelo do aparelho e o tempo de leitura, nunca a imagem nem o texto. '
                 'O app trava com a senha do celular depois de 5 minutos parado, e os avisos na tela bloqueada não mostram valores.',

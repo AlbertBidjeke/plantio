@@ -1,5 +1,7 @@
 // Dados do app: a pessoa, os títulos, os registros e as metas (guardados no celular), mais a Selic e o IPCA.
 
+import 'dates.dart';
+
 /// Tipos de título, na ordem em que aparecem na tela.
 const produtos = <String, String>{
   'tesouro_selic': 'Tesouro Selic',
@@ -173,6 +175,40 @@ String proximoAniversario(String dia, String hoje) {
   return d.compareTo(hoje) >= 0 ? d : em(ano + 1);
 }
 
+/// Quem orienta a pessoa. O app não dá acesso a ninguém: monta um relatório, e a pessoa envia quando quiser.
+class Consultor {
+  static const intervalos = {0, 1, 3, 6, 12};
+  static const maxPerguntas = 600;
+  final String nome, perguntas;
+  /// [valores]: o relatório mostra reais; senão, só percentuais. [metas]: inclui as metas.
+  final bool valores, metas;
+  final int cada; // de quantos em quantos meses lembrar (0: não lembrar)
+  final String desde; // quando o acompanhamento começou
+  final String? ultimo, anterior; // os dois últimos dias em que um relatório foi preparado
+  const Consultor(this.nome, {this.perguntas = '', this.valores = true, this.metas = true, this.cada = 3, required this.desde, this.ultimo, this.anterior});
+  factory Consultor.fromJson(Map<String, dynamic> j) => Consultor(j['nome'] as String,
+      perguntas: j['perguntas'] as String,
+      valores: j['valores'] == true,
+      metas: j['metas'] == true,
+      cada: j['cada'] as int,
+      desde: j['desde'] as String,
+      ultimo: j['ultimo'] as String?,
+      anterior: j['anterior'] as String?);
+
+  /// O dia de mandar o próximo relatório (AAAA-MM-DD). null: sem lembrete.
+  String? get proximo {
+    if (cada == 0) return null;
+    final base = ultimo ?? desde, ym = addMonths(base.substring(0, 7), cada);
+    final fim = monthEnd(ym), d = '$ym${base.substring(7)}';
+    return d.compareTo(fim) > 0 ? fim : d; // 31 de janeiro + 1 mês = 28 de fevereiro
+  }
+
+  bool naHora(String hoje) => proximo != null && proximo!.compareTo(hoje) <= 0;
+
+  /// Desde quando contar os movimentos. Preparar o relatório de novo no mesmo dia mostra o mesmo período.
+  String inicioDoPeriodo(String hoje) => (ultimo == hoje ? anterior : ultimo) ?? addDays(hoje, -90);
+}
+
 /// Selic de um dia útil (% ao dia).
 class SelicDay {
   final String date;
@@ -190,6 +226,7 @@ class AppData {
   final List<SelicDay> selic;
   final Map<String, double> ipca; // AAAA-MM -> % no mês
   final List<Aniversario> aniversarios;
+  final Consultor? consultor;
   const AppData({
     required this.hoje,
     required this.pessoa,
@@ -199,6 +236,7 @@ class AppData {
     required this.selic,
     required this.ipca,
     this.aniversarios = const [],
+    this.consultor,
   });
 
   factory AppData.fromJson(Map<String, dynamic> j) => AppData(

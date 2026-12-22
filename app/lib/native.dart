@@ -12,7 +12,13 @@ class Native {
   static Future<String> dataDir() async => (await _ch.invokeMethod<String>('dataDir'))!;
 
   /// Abre o "Compartilhar" do Android com um arquivo (Drive, WhatsApp, e-mail...).
-  static Future<void> shareFile(String name, Uint8List bytes) => _ch.invokeMethod('shareFile', {'nome': name, 'bytes': bytes});
+  static Future<void> shareFile(String name, Uint8List bytes, {String tipo = 'application/octet-stream', String assunto = 'Cópia do Plantio', String titulo = 'Guardar a cópia do Plantio'}) =>
+      _ch.invokeMethod('shareFile', {'nome': name, 'bytes': bytes, 'tipo': tipo, 'assunto': assunto, 'titulo': titulo});
+
+  /// Apaga os arquivos que foram preparados para compartilhar (cópias e relatórios).
+  static Future<void> limpaCompartilhados() async {
+    if (available) await _ch.invokeMethod('limpaCompartilhados');
+  }
 
   /// A pessoa escolhe um arquivo no celular (ou no Drive). null se ela desistir.
   static Future<Uint8List?> pickFile() => _ch.invokeMethod<Uint8List>('pickFile');

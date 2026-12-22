@@ -110,6 +110,7 @@ class Store {
       ipca: ipca,
       aniversarios: [for (final a in (db['aniversarios'] as List?) ?? const []) Aniversario.fromJson(a as Map<String, dynamic>)]
         ..sort((a, b) => a.proximo(today()).compareTo(b.proximo(today()))),
+      consultor: db['consultor'] == null ? null : Consultor.fromJson(db['consultor'] as Map<String, dynamic>),
     );
   }
 
@@ -344,6 +345,25 @@ class Store {
     });
   }
 
+  // ------------------------------------------------------------------ consultor
+
+  /// Começa ou muda o acompanhamento. As datas dos relatórios já preparados ficam.
+  Future<void> saveConsultor({required String nome, required bool valores, required bool metas, required int cada, String perguntas = ''}) => _change((db) {
+        final antes = db['consultor'] as Map?;
+        db['consultor'] = _lerConsultor({...?antes, 'nome': nome, 'valores': valores, 'metas': metas, 'cada': cada, 'perguntas': perguntas, 'desde': antes?['desde'] ?? today()});
+      });
+
+  Future<void> deleteConsultor() => _change((db) => db.remove('consultor'));
+
+  /// Um relatório foi preparado hoje: o próximo lembrete e o próximo período contam daqui.
+  Future<void> marcaRelatorio() => _change((db) {
+        final c = db['consultor'] as Map?;
+        if (c == null) throw const StoreError('Diga primeiro o nome do consultor.');
+        if (c['ultimo'] == today()) return;
+        c['anterior'] = c['ultimo'];
+        c['ultimo'] = today();
+      });
+
   // ------------------------------------------------------------------ leitura de comprovantes
 
   /// O que as correções da pessoa ensinaram sobre os comprovantes.
@@ -554,6 +574,10 @@ class Store {
         });
       } catch (_) {/* ignora este */}
     }
+    Map<String, dynamic>? consultor;
+    try {
+      if (raw['consultor'] case final Map c) consultor = _lerConsultor(c);
+    } catch (_) {/* estragado: sai só ele */}
     final maior = ids.fold(0, (a, b) => a > b ? a : b);
     final guardado = raw['proximo_id'];
     final copia = raw['ultima_copia'];
@@ -567,6 +591,7 @@ class Store {
       'proximo_id': keepIds && guardado is int && guardado > maior ? guardado : maior + 1,
       'ultima_copia': copia is String && RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(copia) ? copia : null,
       if (aniversarios.isNotEmpty) 'aniversarios': aniversarios,
+      'consultor': ?consultor,
       if (!leitura.vazio) 'leitura': leitura.toJson(),
     };
   }
@@ -591,6 +616,21 @@ String? _prazo(Object? v) {
   final s = '$v';
   if (!RegExp(r'^\d{4}-(0[1-9]|1[0-2])$').hasMatch(s) || s.compareTo('2090-12') > 0) throw const StoreError('Prazo inválido');
   return s;
+}
+
+Map<String, dynamic> _lerConsultor(Map c) {
+  final cada = _inteiro(c['cada'], 0, 12, 'lembrete');
+  if (!Consultor.intervalos.contains(cada)) throw const StoreError('Valor inválido: lembrete');
+  return {
+    'nome': _texto(c['nome'], 1, 40, 'nome do consultor'),
+    'perguntas': _texto(c['perguntas'], 0, Consultor.maxPerguntas, 'perguntas'),
+    'valores': c['valores'] == true,
+    'metas': c['metas'] == true,
+    'cada': cada,
+    'desde': _data(c['desde']),
+    'ultimo': c['ultimo'] == null ? null : _data(c['ultimo']),
+    'anterior': c['anterior'] == null ? null : _data(c['anterior']),
+  };
 }
 
 String nomeDoPresente(String pessoa) => 'Presente: $pessoa';

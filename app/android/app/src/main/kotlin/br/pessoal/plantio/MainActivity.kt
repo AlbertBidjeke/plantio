@@ -25,6 +25,7 @@ class MainActivity : FlutterFragmentActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         consumeIntent(intent)
+        limpaCompartilhados(maisDe = 24 * 60 * 60 * 1000L) // o relatório do consultor não tem senha: não fica guardado
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "plantio/native").setMethodCallHandler { call, result ->
             try {
                 when (call.method) {
@@ -33,19 +34,20 @@ class MainActivity : FlutterFragmentActivity() {
                     "shareFile" -> {
                         val nome = call.argument<String>("nome")!!.replace(Regex("[^A-Za-z0-9._-]"), "_")
                         val bytes = call.argument<ByteArray>("bytes")!!
+                        limpaCompartilhados() // não deixa arquivos velhos no cache
                         val dir = File(cacheDir, "copias").apply { mkdirs() }
-                        dir.listFiles()?.forEach { it.delete() } // não deixa cópias velhas no cache
                         val f = File(dir, nome).apply { writeBytes(bytes) }
                         val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", f)
                         val send = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/octet-stream"
+                            type = call.argument<String>("tipo") ?: "application/octet-stream"
                             putExtra(Intent.EXTRA_STREAM, uri)
-                            putExtra(Intent.EXTRA_SUBJECT, "Cópia do Plantio")
+                            putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("assunto") ?: "Cópia do Plantio")
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        startActivity(Intent.createChooser(send, "Guardar a cópia do Plantio"))
+                        startActivity(Intent.createChooser(send, call.argument<String>("titulo") ?: "Guardar a cópia do Plantio"))
                         result.success(true)
                     }
+                    "limpaCompartilhados" -> { limpaCompartilhados(); result.success(true) }
                     "pickFile" -> {
                         pickResult?.success(null)
                         pickResult = result
@@ -129,6 +131,12 @@ class MainActivity : FlutterFragmentActivity() {
             Reminder.pendingOpen = true
             i.removeExtra(Reminder.EXTRA_OPEN)
         }
+    }
+
+    /** Cópias e relatórios preparados para compartilhar; [maisDe]: só os mais velhos que isso (ms). */
+    private fun limpaCompartilhados(maisDe: Long = 0) {
+        val agora = System.currentTimeMillis()
+        File(cacheDir, "copias").listFiles()?.forEach { if (agora - it.lastModified() >= maisDe) it.delete() }
     }
 
     /** Roda fora da tela principal (internet) e devolve o resultado ao app. */

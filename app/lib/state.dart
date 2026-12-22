@@ -148,6 +148,10 @@ class AppState extends ChangeNotifier {
     await store.eraseAll();
     await Native.setReminder(on: false, day: 5);
     await Native.setMaturities(const []);
+    await Native.setBirthdays(const []);
+    try {
+      await Native.limpaCompartilhados();
+    } catch (_) {/* o Android limpa o cache sozinho */}
     data = null;
     carteira = null;
     notifyListeners();

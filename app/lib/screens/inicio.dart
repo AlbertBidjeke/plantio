@@ -11,6 +11,7 @@ import '../widgets.dart';
 import 'ajustes.dart';
 import 'aniversarios.dart';
 import 'conferir.dart';
+import 'consultor.dart';
 import 'copia.dart';
 import 'titulo_page.dart';
 
@@ -250,6 +251,16 @@ class InicioPage extends StatelessWidget {
                   text: '${t.nome} · ${dateBr(t.vencimento!)}\n${money0(c.snapOf(t).net)} vão cair na sua conta (já sem imposto).',
                   action: 'Registrar o resgate ou replantar',
                   onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, t.id))),
+                ),
+              ],
+              if (d.consultor case final k? when k.naHora(d.hoje) && d.titulos.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.handshake_outlined,
+                  title: 'Hora de falar com ${k.nome}',
+                  text: k.ultimo == null ? 'Prepare o primeiro relatório da sua carteira.' : 'O último relatório é de ${dateBr(k.ultimo!)}. Veja o que mudou e mande um novo.',
+                  action: 'Preparar o relatório',
+                  onAction: () => openConsultor(context, s),
                 ),
               ],
               for (final b in fgc) ...[
