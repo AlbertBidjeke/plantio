@@ -36,7 +36,8 @@ class TituloDraft {
 
   bool get tesouro => produto.startsWith('tesouro_');
   bool get precisaTaxa => indexador != 'poupanca' && indexador != 'selic';
-  bool get precisaVencimento => produto != 'poupanca';
+  /// O Tesouro Reserva não tem data para resgatar: o vencimento é opcional (e a poupança antiga não tem).
+  bool get precisaVencimento => produto != 'poupanca' && produto != 'tesouro_reserva';
 
   String get taxaLabel => switch (indexador) {
         'cdi' => 'Quantos % do CDI?',
@@ -134,7 +135,7 @@ class _TituloFormState extends State<TituloForm> {
       const Text('Que tipo de título?', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       const SizedBox(height: 10),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final e in produtos.entries)
+        for (final e in {...produtosNaTela, if (d.produto == 'poupanca') 'poupanca': 'Poupança'}.entries)
           ChoiceChip(
             label: Text(e.value),
             selected: d.produto == e.key,
@@ -172,7 +173,15 @@ class _TituloFormState extends State<TituloForm> {
           onChanged: (_) => setState(() {}),
         ),
       ],
-      if (d.indexador == 'selic')
+      if (d.produto == 'tesouro_reserva')
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Text(
+              'O Tesouro Reserva rende 100% da Selic do dia e pode ser resgatado a qualquer hora, até pelo Pix. '
+              'O valor não oscila e paga imposto de renda como os outros títulos do Tesouro.',
+              style: TextStyle(fontSize: 16, color: P.apagado)),
+        )
+      else if (d.indexador == 'selic')
         const Padding(
           padding: EdgeInsets.only(top: 14),
           child: Text('O Tesouro Selic rende a taxa Selic do dia, que o app busca sozinho no Banco Central.', style: TextStyle(fontSize: 16, color: P.apagado)),

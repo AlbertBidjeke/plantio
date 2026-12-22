@@ -7,7 +7,7 @@ import 'calc.dart';
 import 'dates.dart';
 import 'model.dart';
 
-/// Limite do FGC por banco (CDB, LCI/LCA e poupança somados).
+/// Limite do FGC por banco (CDB e LCI/LCA somados).
 const fgcLimit = 250000.0;
 
 /// IR de longo prazo, usado na renda mensal (o dinheiro que fica mais de 2 anos paga 15%).
@@ -177,7 +177,7 @@ class Carteira {
     return MetaInfo(m, value, needed, recent, ok ? MetaStatus.noRitmo : MetaStatus.atrasada);
   }
 
-  /// Dinheiro por banco no FGC (CDB, LCI/LCA e poupança), do maior para o menor.
+  /// Dinheiro por banco no FGC (CDB e LCI/LCA), do maior para o menor.
   List<FgcBank> fgc() {
     final byBank = <String, double>{};
     final names = <String, String>{};

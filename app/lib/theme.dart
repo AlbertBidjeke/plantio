@@ -26,6 +26,7 @@ class P {
   /// Cores da barra da carteira, por tipo de título.
   static const produtos = {
     'tesouro_selic': marinho,
+    'tesouro_reserva': Color(0xFF3F6E9E),
     'tesouro_ipca': Color(0xFF4A6FA5),
     'tesouro_pre': Color(0xFF8FA6C8),
     'cdb': dourado,

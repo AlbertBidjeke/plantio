@@ -1,6 +1,6 @@
 # Plantio: configuração
 
-App pessoal de acompanhamento de renda fixa (Tesouro, CDB, LCI/LCA, poupança).
+App pessoal de acompanhamento de renda fixa (Tesouro Selic, Tesouro Reserva, IPCA+, Prefixado, CDB, LCI/LCA).
 **Não há servidor:** os dados de cada pessoa ficam só no celular dela. O app só usa a internet para
 buscar a Selic (Banco Central), a inflação (IBGE) e as versões novas (GitHub).
 
@@ -67,8 +67,9 @@ dart run tool/taxas.dart                                  # refaz assets/taxas.j
 - **Selic**: histórico desde 2016 dentro do app; o celular busca os dias novos no Banco Central (no máximo
   a cada 3 horas). Dia útil ainda sem Selic publicada usa a última taxa, marcado como estimado.
 - **IPCA+**: inflação do mês do IBGE espalhada pelos dias úteis; o último mês conhecido vale para os seguintes.
-- **Poupança**: 0,5% ao mês com Selic acima de 8,5%; senão 70% da Selic.
-- **IR** regressivo (22,5% → 15%) e **IOF** nos 30 primeiros dias; LCI/LCA e poupança isentos.
+- **Tesouro Reserva**: 100% da Selic do dia, sem vencimento obrigatório (resgate a qualquer hora pelo Pix); IR como o Tesouro.
+- A poupança saiu das opções; títulos de poupança de cópias antigas continuam sendo lidos e calculados.
+- **IR** regressivo (22,5% → 15%) e **IOF** nos 30 primeiros dias; LCI/LCA isentas.
 - **Resgates** saem das aplicações mais antigas primeiro. Ao "Conferir com o extrato", o app ajusta o
   saldo e passa a contar dali.
 - **Renda por mês** = quanto a carteira rende por mês hoje, já sem o IR de longo prazo.

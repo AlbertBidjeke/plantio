@@ -60,16 +60,32 @@ class Store {
     return status = StoreStatus.broken;
   }
 
-  /// Primeira vez neste celular.
-  Future<void> create(String name) async {
+  /// Primeira vez neste celular: o nome, o objetivo, a renda que quer e as primeiras metas, gravados de uma vez.
+  Future<void> create(String name, {int targetCents = 500000, String? objetivo, List<NovaMeta> metas = const []}) async {
+    final pessoa = {
+      'id': 1,
+      'nome': _texto(name, 1, 40, 'nome'),
+      'renda_alvo_centavos': _inteiro(targetCents, 10000, 100000000, 'renda'),
+      'dia_lembrete': 5,
+      'lembrete_ativo': true,
+      'objetivo': _objetivo(objetivo),
+    };
+    if (metas.length > maxMetas) throw const StoreError('Limite de metas atingido');
+    var proximo = 1;
+    final listaMetas = <Map<String, dynamic>>[];
+    for (final m in metas) {
+      final prazo = _prazo(m.prazo);
+      if (prazo != null && prazo.compareTo(today().substring(0, 7)) < 0) throw StoreError('O prazo de "${m.nome}" já passou');
+      listaMetas.add({'id': proximo++, 'nome': _texto(m.nome, 1, 60, 'nome da meta'), 'alvo_centavos': _inteiro(m.cents, 100, 10000000000, 'valor da meta'), 'prazo': prazo});
+    }
     if (status == StoreStatus.broken && _brokenText != null) await storage.write(broken, _brokenText!);
     final db = <String, dynamic>{
       'plantio': schema,
-      'pessoa': {'id': 1, 'nome': _texto(name, 1, 40, 'nome'), 'renda_alvo_centavos': 500000, 'dia_lembrete': 5, 'lembrete_ativo': true},
+      'pessoa': pessoa,
       'titulos': <Map<String, dynamic>>[],
       'movimentos': <Map<String, dynamic>>[],
-      'metas': <Map<String, dynamic>>[],
-      'proximo_id': 1,
+      'metas': listaMetas,
+      'proximo_id': proximo,
       'ultima_copia': null,
     };
     await _write(db);
@@ -105,8 +121,9 @@ class Store {
 
   // ------------------------------------------------------------------ pessoa
 
-  Future<void> updateMe({String? name, int? targetCents, int? reminderDay, bool? reminderOn}) => _change((db) {
+  Future<void> updateMe({String? name, int? targetCents, int? reminderDay, bool? reminderOn, String? objetivo}) => _change((db) {
         final p = db['pessoa'] as Map<String, dynamic>;
+        if (objetivo != null) p['objetivo'] = _objetivo(objetivo);
         if (name != null) p['nome'] = _texto(name, 1, 40, 'nome');
         if (targetCents != null) p['renda_alvo_centavos'] = _inteiro(targetCents, 10000, 100000000, 'renda');
         if (reminderDay != null) p['dia_lembrete'] = _inteiro(reminderDay, 1, 28, 'dia');
@@ -357,6 +374,7 @@ class Store {
       'renda_alvo_centavos': _inteiro(p['renda_alvo_centavos'], 10000, 100000000, 'renda'),
       'dia_lembrete': _inteiro(p['dia_lembrete'], 1, 28, 'dia'),
       'lembrete_ativo': p['lembrete_ativo'] == true,
+      'objetivo': objetivos.contains(p['objetivo']) ? p['objetivo'] : null,
     };
     final metas = [
       for (final m in lista('metas', maxMetas))
@@ -400,6 +418,18 @@ class Store {
 }
 
 // ------------------------------------------------------------------ conferência de campos
+
+/// Uma meta do primeiro acesso: nome, valor e o mês em que quer chegar lá (AAAA-MM, opcional).
+typedef NovaMeta = ({String nome, int cents, String? prazo});
+
+/// O que a pessoa quer do dinheiro: uma renda por mês, juntar para metas, ou os dois.
+const objetivos = {'renda', 'metas', 'ambos'};
+
+String _objetivo(Object? v) {
+  if (v == null) return 'ambos';
+  if (!objetivos.contains(v)) throw const StoreError('Objetivo inválido');
+  return v as String;
+}
 
 String? _prazo(Object? v) {
   if (v == null || v == '') return null;

@@ -8,7 +8,6 @@ import '../state.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'ajustes.dart';
-import 'aporte.dart';
 import 'copia.dart';
 import 'titulo_page.dart';
 
@@ -26,206 +25,270 @@ class InicioPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = s.data!, c = s.carteira!;
-    return Discreet(builder: (context) {
-      final total = c.total();
-      final renda = c.rendaMensal();
-      final alvo = d.pessoa.rendaAlvo;
-      final mesAtual = c.monthlyEarnings(n: 1).first.earned;
-      final vencendo = c.vencendo();
-      final metas = [for (final m in d.metas) c.metaInfo(m)];
-      final fgc = [for (final b in c.fgc()) if (b.share >= 0.8) b];
-      final antigos = c.needBalance();
-      return RefreshIndicator(
-        onRefresh: s.load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 32), children: [
-          Row(children: [
-            const Mascot(),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_hello(), style: const TextStyle(fontSize: 16, color: P.apagado)),
-                Text(d.pessoa.nome, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.ellipsis),
-              ]),
-            ),
-            _RoundButton(
-              icon: discreet.value ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-              tooltip: discreet.value ? 'Mostrar valores' : 'Esconder valores',
-              onTap: () => discreet.value = !discreet.value,
-            ),
-            const SizedBox(width: 8),
-            _RoundButton(icon: Icons.settings_outlined, tooltip: 'Ajustes', onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AjustesPage(s)))),
-          ]),
-          const SizedBox(height: 18),
-          // --- cartão marinho: total e renda ---
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(color: P.marinho, borderRadius: BorderRadius.circular(24)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('Tudo o que você guardou', style: TextStyle(fontSize: 17, color: P.azulClaro)),
-              const SizedBox(height: 4),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(money(total.gross), style: const TextStyle(fontFamily: serif, fontSize: 40, fontWeight: FontWeight.w700, color: Colors.white)),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                discreet.value ? 'Valores escondidos' : (mesAtual >= 0 ? '+ ${money(mesAtual)} de rendimento este mês' : '${money(mesAtual)} este mês'),
-                style: const TextStyle(fontSize: 17, color: P.verdeClaro),
-              ),
-              const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Divider(color: P.linhaMarinho)),
-              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                Expanded(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('Seu dinheiro rende por mês', style: TextStyle(fontSize: 16, color: P.azulClaro)),
-                    Text(money0(renda), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: P.douradoClaro)),
-                  ]),
-                ),
-                const Text('já descontado\no imposto', textAlign: TextAlign.right, style: TextStyle(fontSize: 14, color: P.azulClaro)),
-              ]),
-            ]),
-          ),
+    return Discreet(
+      builder: (context) {
+        final total = c.total();
+        final renda = c.rendaMensal();
+        final alvo = d.pessoa.rendaAlvo;
+        final mesAtual = c.monthlyEarnings(n: 1).first.earned;
+        final vencendo = c.vencendo();
+        final metas = [for (final m in d.metas) c.metaInfo(m)];
+        final fgc = [
+          for (final b in c.fgc())
+            if (b.share >= 0.8) b,
+        ];
+        final antigos = c.needBalance();
+        // quem quer juntar para metas vê as metas logo depois do total; quem quer renda, a renda
+        final focoMetas = d.pessoa.objetivo == 'metas';
+        List<Widget> rendaCard() => [
           const SizedBox(height: 16),
-          SizedBox(
-            height: 64,
-            child: FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: P.dourado, foregroundColor: P.marinho, textStyle: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              onPressed: () => openAporte(context, s),
-              icon: const Icon(Icons.add, size: 28),
-              label: const Text('Registrar aporte'),
-            ),
-          ),
-          const SizedBox(height: 16),
-          // --- renda que a pessoa quer ---
           Box(
             onTap: () => goTo(3),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Expanded(child: Text('Renda que você quer', style: Theme.of(context).textTheme.titleLarge)),
-                Text('${money0(alvo, always: true)}/mês', style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho)),
-              ]),
-              const SizedBox(height: 12),
-              Bar(alvo <= 0 ? 0 : renda / alvo, height: 14),
-              const SizedBox(height: 12),
-              Text(
-                renda >= alvo
-                    ? 'Seu dinheiro já paga essa renda inteira. Colheita garantida!'
-                    : 'Seu dinheiro já paga ${(renda / alvo * 100).floor()}% dessa renda. Faltam ${money0(alvo - renda)} por mês.',
-                style: const TextStyle(fontSize: 17, color: P.texto),
-              ),
-              const LinkText('Ver o caminho até lá'),
-            ]),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(child: Text('Renda que você quer', style: Theme.of(context).textTheme.titleLarge)),
+                    Text(
+                      '${money0(alvo, always: true)}/mês',
+                      style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Bar(alvo <= 0 ? 0 : renda / alvo, height: 14),
+                const SizedBox(height: 12),
+                Text(
+                  renda >= alvo
+                      ? 'Seu dinheiro já paga essa renda inteira. Colheita garantida!'
+                      : 'Seu dinheiro já paga ${(renda / alvo * 100).floor()}% dessa renda. Faltam ${money0(alvo - renda)} por mês.',
+                  style: const TextStyle(fontSize: 17, color: P.texto),
+                ),
+                const LinkText('Ver o caminho até lá'),
+              ],
+            ),
           ),
-          // --- avisos ---
-          for (final t in vencendo) ...[
-            const SizedBox(height: 16),
-            Notice(
-              icon: Icons.event_outlined,
-              title: t.vencimento!.compareTo(d.hoje) < 0
-                  ? 'Um título já venceu'
-                  : (t.vencimento == d.hoje ? 'Um título vence hoje' : 'Um título vence em ${daysBetween(d.hoje, t.vencimento!)} dias'),
-              text: '${t.nome} · ${dateBr(t.vencimento!)}\n${money0(c.snapOf(t).net)} vão cair na sua conta (já sem imposto).',
-              action: 'Registrar o resgate ou replantar',
-              onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, t.id))),
-            ),
-          ],
-          for (final b in fgc) ...[
-            const SizedBox(height: 16),
-            Notice(
-              icon: Icons.shield_outlined,
-              title: b.value > fgcLimit ? 'Passou do limite do FGC' : 'Perto do limite do FGC',
-              text: '${b.name} tem ${money0(b.value)} seus. O FGC garante até R\$ 250 mil por banco: '
-                  '${b.value > fgcLimit ? 'o que passar disso fica sem garantia.' : 'no próximo aporte, prefira outro banco ou o Tesouro.'}',
-              action: 'Ver na carteira',
-              onAction: () => goTo(1),
-            ),
-          ],
-          if (antigos.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Notice(
-              icon: Icons.receipt_long_outlined,
-              title: 'Informe o saldo de hoje',
-              text: '${antigos.length == 1 ? '"${antigos.first.nome}" foi aplicado' : '${antigos.length} títulos foram aplicados'} antes do histórico de taxas do app. '
-                  'Copie o saldo do extrato do banco para a conta ficar certa.',
-              action: 'Informar o saldo',
-              onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, antigos.first.id))),
-            ),
-          ],
-          if (d.titulos.isNotEmpty && (s.store.lastCopy == null || daysBetween(s.store.lastCopy!, d.hoje) >= copyReminderDays)) ...[
-            const SizedBox(height: 16),
-            Notice(
-              icon: Icons.save_alt,
-              title: s.store.lastCopy == null ? 'Guarde uma cópia dos seus dados' : 'Hora de uma cópia nova',
-              text: s.store.lastCopy == null
-                  ? 'Tudo fica só neste celular. Uma cópia com senha no Drive ou no WhatsApp garante seus registros se o celular for perdido ou trocado.'
-                  : 'A última cópia é de ${dateBr(s.store.lastCopy!)}. Salve outra para levar os registros mais novos.',
-              action: 'Salvar uma cópia',
-              onAction: () => saveCopy(context, s),
-            ),
-          ],
-          // --- metas ---
+        ];
+        List<Widget> metasCard() => [
           const SizedBox(height: 24),
           SectionTitle('Suas metas', action: 'Ver todas', onAction: () => goTo(2)),
           const SizedBox(height: 8),
           if (metas.isEmpty)
             Box(
               onTap: () => goTo(2),
-              child: const Text('Uma viagem, uma reforma, um presente para os netos? Crie uma meta e ligue a ela os títulos que vão pagar por ela.',
-                  style: TextStyle(fontSize: 17, color: P.texto)),
+              child: const Text('Uma viagem, uma reforma, um presente para os netos? Crie uma meta e ligue a ela os títulos que vão pagar por ela.', style: TextStyle(fontSize: 17, color: P.texto)),
             ),
           for (final m in metas.take(3)) ...[
             Box(
               padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
               onTap: () => goTo(2),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Expanded(child: Text(m.meta.nome, style: const TextStyle(fontWeight: FontWeight.w700))),
-                  Text('${(m.progress * 100).floor()}%', style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho)),
-                ]),
-                const SizedBox(height: 10),
-                Bar(m.progress, color: P.dourado, height: 10),
-                const SizedBox(height: 10),
-                Text(
-                  discreet.value
-                      ? 'Valores escondidos'
-                      : '${money0(m.value)} de ${money0(m.meta.alvo)}${m.meta.prazo == null ? '' : ' · ${monthShort(m.meta.prazo!)}'}',
-                  style: const TextStyle(fontSize: 16, color: P.apagado),
-                ),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(m.meta.nome, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      ),
+                      Text(
+                        '${(m.progress * 100).floor()}%',
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: P.marinho),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Bar(m.progress, color: P.dourado, height: 10),
+                  const SizedBox(height: 10),
+                  Text(
+                    discreet.value ? 'Valores escondidos' : '${money0(m.value)} de ${money0(m.meta.alvo)}${m.meta.prazo == null ? '' : ' · ${monthShort(m.meta.prazo!)}'}',
+                    style: const TextStyle(fontSize: 16, color: P.apagado),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
           ],
-          // --- mascote: o lembrete do mês ---
-          const SizedBox(height: 4),
-          Box(
-            padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-            child: Row(children: [
-              const Mascot(size: 48),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Text.rich(
-                  c.contributedThisMonth()
-                      ? TextSpan(children: [
-                          TextSpan(text: 'Aporte de ${monthName(d.hoje)} feito. ', style: const TextStyle(fontWeight: FontWeight.w700, color: P.tinta)),
-                          TextSpan(text: d.pessoa.lembreteAtivo ? 'O próximo lembrete é no dia ${d.pessoa.diaLembrete}.' : 'Tijolo por tijolo, a casa sobe.'),
-                        ])
-                      : TextSpan(children: [
-                          TextSpan(text: 'Ainda sem aporte em ${monthName(d.hoje)}. ', style: const TextStyle(fontWeight: FontWeight.w700, color: P.tinta)),
-                          const TextSpan(text: 'Um pouco todo mês já faz diferença.'),
-                        ]),
-                  style: const TextStyle(fontSize: 17, color: P.texto),
+        ];
+        return RefreshIndicator(
+          onRefresh: s.load,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
+            children: [
+              Row(
+                children: [
+                  const Mascot(),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(_hello(), style: const TextStyle(fontSize: 16, color: P.apagado)),
+                        Text(d.pessoa.nome, style: Theme.of(context).textTheme.headlineSmall, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                  _RoundButton(
+                    icon: discreet.value ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    tooltip: discreet.value ? 'Mostrar valores' : 'Esconder valores',
+                    onTap: () => discreet.value = !discreet.value,
+                  ),
+                  const SizedBox(width: 8),
+                  _RoundButton(
+                    icon: Icons.settings_outlined,
+                    tooltip: 'Ajustes',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => AjustesPage(s))),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              // --- cartão marinho: total e renda ---
+              Container(
+                padding: const EdgeInsets.all(24),
+                decoration: BoxDecoration(color: P.marinho, borderRadius: BorderRadius.circular(24)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Tudo o que você guardou', style: TextStyle(fontSize: 17, color: P.azulClaro)),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        money(total.gross),
+                        style: const TextStyle(fontFamily: serif, fontSize: 40, fontWeight: FontWeight.w700, color: Colors.white),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      discreet.value ? 'Valores escondidos' : (mesAtual >= 0 ? '+ ${money(mesAtual)} de rendimento este mês' : '${money(mesAtual)} este mês'),
+                      style: const TextStyle(fontSize: 17, color: P.verdeClaro),
+                    ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 14),
+                      child: Divider(color: P.linhaMarinho),
+                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Seu dinheiro rende por mês', style: TextStyle(fontSize: 16, color: P.azulClaro)),
+                              Text(
+                                money0(renda),
+                                style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: P.douradoClaro),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Text(
+                          'já descontado\no imposto',
+                          textAlign: TextAlign.right,
+                          style: TextStyle(fontSize: 14, color: P.azulClaro),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ]),
+              if (focoMetas) ...metasCard() else ...rendaCard(),
+              // --- avisos ---
+              for (final t in vencendo) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.event_outlined,
+                  title: t.vencimento!.compareTo(d.hoje) < 0
+                      ? 'Um título já venceu'
+                      : (t.vencimento == d.hoje ? 'Um título vence hoje' : 'Um título vence em ${daysBetween(d.hoje, t.vencimento!)} dias'),
+                  text: '${t.nome} · ${dateBr(t.vencimento!)}\n${money0(c.snapOf(t).net)} vão cair na sua conta (já sem imposto).',
+                  action: 'Registrar o resgate ou replantar',
+                  onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, t.id))),
+                ),
+              ],
+              for (final b in fgc) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.shield_outlined,
+                  title: b.value > fgcLimit ? 'Passou do limite do FGC' : 'Perto do limite do FGC',
+                  text:
+                      '${b.name} tem ${money0(b.value)} seus. O FGC garante até R\$ 250 mil por banco: '
+                      '${b.value > fgcLimit ? 'o que passar disso fica sem garantia.' : 'no próximo aporte, prefira outro banco ou o Tesouro.'}',
+                  action: 'Ver na carteira',
+                  onAction: () => goTo(1),
+                ),
+              ],
+              if (antigos.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.receipt_long_outlined,
+                  title: 'Informe o saldo de hoje',
+                  text:
+                      '${antigos.length == 1 ? '"${antigos.first.nome}" foi aplicado' : '${antigos.length} títulos foram aplicados'} antes do histórico de taxas do app. '
+                      'Copie o saldo do extrato do banco para a conta ficar certa.',
+                  action: 'Informar o saldo',
+                  onAction: () => Navigator.push(context, MaterialPageRoute(builder: (_) => TituloPage(s, antigos.first.id))),
+                ),
+              ],
+              if (d.titulos.isNotEmpty && (s.store.lastCopy == null || daysBetween(s.store.lastCopy!, d.hoje) >= copyReminderDays)) ...[
+                const SizedBox(height: 16),
+                Notice(
+                  icon: Icons.save_alt,
+                  title: s.store.lastCopy == null ? 'Guarde uma cópia dos seus dados' : 'Hora de uma cópia nova',
+                  text: s.store.lastCopy == null
+                      ? 'Tudo fica só neste celular. Uma cópia com senha no Drive ou no WhatsApp garante seus registros se o celular for perdido ou trocado.'
+                      : 'A última cópia é de ${dateBr(s.store.lastCopy!)}. Salve outra para levar os registros mais novos.',
+                  action: 'Salvar uma cópia',
+                  onAction: () => saveCopy(context, s),
+                ),
+              ],
+              // quem só quer juntar para planos não escolheu uma renda: o cartão da renda fica na aba Renda
+          if (!focoMetas) ...metasCard(),
+              // --- mascote: o lembrete do mês ---
+              const SizedBox(height: 4),
+              Box(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                child: Row(
+                  children: [
+                    const Mascot(size: 48),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Text.rich(
+                        c.contributedThisMonth()
+                            ? TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'Aporte de ${monthName(d.hoje)} feito. ',
+                                    style: const TextStyle(fontWeight: FontWeight.w700, color: P.tinta),
+                                  ),
+                                  TextSpan(text: d.pessoa.lembreteAtivo ? 'O próximo lembrete é no dia ${d.pessoa.diaLembrete}.' : 'Tijolo por tijolo, a casa sobe.'),
+                                ],
+                              )
+                            : TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: 'Ainda sem aporte em ${monthName(d.hoje)}. ',
+                                    style: const TextStyle(fontWeight: FontWeight.w700, color: P.tinta),
+                                  ),
+                                  const TextSpan(text: 'Um pouco todo mês já faz diferença.'),
+                                ],
+                              ),
+                        style: const TextStyle(fontSize: 17, color: P.texto),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (d.selic.isNotEmpty && d.selic.last.estimated) ...[
+                const SizedBox(height: 12),
+                Text('A Selic de ${dateBr(d.selic.last.date)} ainda é estimada: o Banco Central publica no dia seguinte.', style: const TextStyle(fontSize: 15, color: P.apagado)),
+              ],
+            ],
           ),
-          if (d.selic.isNotEmpty && d.selic.last.estimated) ...[
-            const SizedBox(height: 12),
-            Text('A Selic de ${dateBr(d.selic.last.date)} ainda é estimada: o Banco Central publica no dia seguinte.',
-                style: const TextStyle(fontSize: 15, color: P.apagado)),
-          ],
-        ]),
-      );
-    });
+        );
+      },
+    );
   }
 }
 
@@ -236,12 +299,15 @@ class _RoundButton extends StatelessWidget {
   const _RoundButton({required this.icon, required this.tooltip, required this.onTap});
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: tooltip,
-        child: Material(
-          color: Colors.white,
-          shape: const CircleBorder(side: BorderSide(color: Color(0xFFD9D2BF))),
-          child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox(width: 52, height: 52, child: Icon(icon, color: P.marinho, size: 26))),
-        ),
-      );
+    message: tooltip,
+    child: Material(
+      color: Colors.white,
+      shape: const CircleBorder(side: BorderSide(color: Color(0xFFD9D2BF))),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(width: 52, height: 52, child: Icon(icon, color: P.marinho, size: 26)),
+      ),
+    ),
+  );
 }
-

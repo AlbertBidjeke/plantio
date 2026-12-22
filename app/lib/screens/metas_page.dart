@@ -24,7 +24,7 @@ class MetasPage extends StatelessWidget {
       final quase = infos.where((m) => m.progress >= 0.7 && m.progress < 1).toList();
       return RefreshIndicator(
         onRefresh: s.load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 110), children: [
           Row(children: [
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -3,16 +3,21 @@
 /// Tipos de título, na ordem em que aparecem na tela.
 const produtos = <String, String>{
   'tesouro_selic': 'Tesouro Selic',
+  'tesouro_reserva': 'Tesouro Reserva',
   'tesouro_ipca': 'Tesouro IPCA+',
   'tesouro_pre': 'Tesouro Prefixado',
   'cdb': 'CDB',
   'lci_lca': 'LCI / LCA',
-  'poupanca': 'Poupança',
+  'poupanca': 'Poupança', // não se cria mais; fica só para ler títulos antigos
 };
+
+/// Os tipos que aparecem para escolher ao cadastrar um título (a poupança saiu).
+final produtosNaTela = {for (final e in produtos.entries) if (e.key != 'poupanca') e.key: e.value};
 
 /// Como cada produto pode render (o primeiro é o padrão).
 const indexadoresDe = <String, List<String>>{
   'tesouro_selic': ['selic'],
+  'tesouro_reserva': ['selic'],
   'tesouro_ipca': ['ipca'],
   'tesouro_pre': ['pre'],
   'cdb': ['cdi', 'pre', 'ipca'],
@@ -34,7 +39,9 @@ class Pessoa {
   final int rendaAlvoCents;
   final int diaLembrete;
   final bool lembreteAtivo;
-  const Pessoa(this.id, this.nome, this.rendaAlvoCents, this.diaLembrete, this.lembreteAtivo);
+  /// 'renda', 'metas' ou 'ambos': muda a ordem do Início.
+  final String objetivo;
+  const Pessoa(this.id, this.nome, this.rendaAlvoCents, this.diaLembrete, this.lembreteAtivo, [this.objetivo = 'ambos']);
   double get rendaAlvo => rendaAlvoCents / 100;
   factory Pessoa.fromJson(Map<String, dynamic> j) => Pessoa(
         j['id'] as int,
@@ -42,6 +49,7 @@ class Pessoa {
         (j['renda_alvo_centavos'] as num?)?.toInt() ?? 500000,
         (j['dia_lembrete'] as num?)?.toInt() ?? 5,
         j['lembrete_ativo'] == true,
+        (j['objetivo'] as String?) ?? 'ambos',
       );
 }
 
@@ -62,17 +70,17 @@ class Titulo {
     this.metaId,
   });
 
-  /// LCI, LCA e poupança não pagam imposto de renda.
+  /// LCI e LCA (e a poupança de títulos antigos) não pagam imposto de renda.
   bool get isento => produto == 'lci_lca' || produto == 'poupanca';
 
-  /// Garantido pelo FGC (até R$ 250 mil por banco): CDB, LCI/LCA e poupança. Tesouro é do governo.
+  /// Garantido pelo FGC (até R$ 250 mil por banco): CDB e LCI/LCA. Tesouro é do governo.
   bool get temFgc => produto == 'cdb' || produto == 'lci_lca' || produto == 'poupanca';
 
   bool get tesouro => produto.startsWith('tesouro_');
 
   String get tipoNome => produtos[produto] ?? produto;
 
-  /// "110% do CDI", "IPCA + 6,2%", "12,5% ao ano", "Selic", "Poupança".
+  /// "110% do CDI", "IPCA + 6,2%", "12,5% ao ano", "Selic".
   String get rendeComo {
     String n(double v) => v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2).replaceAll('.', ',');
     final t = taxa ?? 0;

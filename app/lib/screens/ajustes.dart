@@ -52,6 +52,29 @@ class _AjustesPageState extends State<AjustesPage> {
     if (ok == true && name.isNotEmpty) await _save(() => s.store.updateMe(name: name));
   }
 
+  Future<void> _objetivo() async {
+    final atual = s.data!.pessoa.objetivo;
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('O que você quer do dinheiro?'),
+        children: [
+          for (final o in const [('renda', 'Uma renda todo mês'), ('metas', 'Juntar para planos'), ('ambos', 'Os dois')])
+            SimpleDialogOption(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+              onPressed: () => Navigator.pop(ctx, o.$1),
+              child: Row(children: [
+                Icon(atual == o.$1 ? Icons.radio_button_checked : Icons.radio_button_unchecked, color: P.marinho),
+                const SizedBox(width: 12),
+                Text(o.$2, style: const TextStyle(fontSize: 19)),
+              ]),
+            ),
+        ],
+      ),
+    );
+    if (v != null && v != atual) await _save(() => s.store.updateMe(objetivo: v));
+  }
+
   Future<void> _update() async {
     setState(() => _checking = true);
     try {
@@ -107,6 +130,14 @@ class _AjustesPageState extends State<AjustesPage> {
                 subtitle: Text(p.nome, style: const TextStyle(fontSize: 16)),
                 trailing: const Icon(Icons.edit_outlined),
                 onTap: _nome,
+              ),
+              const Divider(height: 1),
+              ListTile(
+                minTileHeight: 64,
+                title: const Text('O que você quer do dinheiro'),
+                subtitle: Text(switch (p.objetivo) { 'renda' => 'Uma renda todo mês', 'metas' => 'Juntar para planos', _ => 'Os dois' }, style: const TextStyle(fontSize: 16)),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: _objetivo,
               ),
               const Divider(),
               SwitchListTile(

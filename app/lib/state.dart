@@ -108,7 +108,8 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  Future<String?> create(String name) => run(() => store.create(name));
+  Future<String?> create(String name, {int targetCents = 500000, String? objetivo, List<NovaMeta> metas = const []}) =>
+      run(() => store.create(name, targetCents: targetCents, objetivo: objetivo, metas: metas));
 
   // ------------------------------------------------------------------ cópia de segurança
 

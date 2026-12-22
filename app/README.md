@@ -1,7 +1,7 @@
 # Plantio
 
-App Android pessoal para acompanhar aplicações em renda fixa brasileira (Tesouro Direto, CDB, LCI/LCA,
-poupança): quanto o dinheiro vale hoje, quanto rende por mês já sem imposto, metas e vencimentos.
+App Android pessoal para acompanhar aplicações em renda fixa brasileira (Tesouro Direto, incluindo o
+Tesouro Reserva, CDB e LCI/LCA): quanto o dinheiro vale hoje, quanto rende por mês já sem imposto, metas e vencimentos.
 
 - Os dados ficam só no celular; não há servidor.
 - Selic (Banco Central) e IPCA (IBGE) são buscados pelo próprio app.

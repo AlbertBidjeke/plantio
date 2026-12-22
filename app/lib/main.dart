@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,6 +25,16 @@ Future<void> main() async {
   final prefs = await SharedPreferences.getInstance();
   discreet.value = prefs.getBool('discreto') ?? false;
   discreet.addListener(() => prefs.setBool('discreto', discreet.value));
+  // Se um pedaço da tela der erro, mostra um aviso em vez de deixar o espaço em branco (cinza)
+  ErrorWidget.builder = (details) => const Material(
+        color: P.creme,
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text('Esta parte não abriu direito. Volte e abra de novo.', textAlign: TextAlign.center, style: TextStyle(fontSize: 17, color: P.texto)),
+          ),
+        ),
+      );
   runApp(const PlantioApp());
 }
 
@@ -97,6 +108,8 @@ class _RootState extends State<Root> with WidgetsBindingObserver {
     if (st == AppLifecycleState.paused || st == AppLifecycleState.hidden) {
       _pausedAt ??= DateTime.now();
     } else if (st == AppLifecycleState.resumed) {
+      // alguns celulares devolvem a janela vazia ao voltar para o app: pede um quadro novo na hora
+      SchedulerBinding.instance.scheduleForcedFrame();
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
       _pausedAt = null;
       if (s.hasProfile && !_locked && away.inMinutes >= lockAfterMinutes) {
@@ -230,6 +243,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ];
     return Scaffold(
       body: SafeArea(bottom: false, child: IndexedStack(index: _tab, children: pages)),
+      // Registrar aporte: um balão sempre à mão, em qualquer aba
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => openAporte(context, s),
+        backgroundColor: P.dourado,
+        foregroundColor: P.marinho,
+        elevation: 4,
+        icon: const Icon(Icons.add, size: 28),
+        label: const Text('Aporte', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700)),
+        tooltip: 'Registrar aporte',
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),

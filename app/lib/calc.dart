@@ -1,5 +1,5 @@
 // Quanto vale cada título, calculado no celular pela curva dele. Sem IA e sem preço de mercado:
-// Tesouro, CDB, LCI/LCA e poupança seguem a Selic, o CDI, a taxa fixa ou o IPCA oficiais, dia útil a dia útil.
+// Tesouro, CDB e LCI/LCA (e a poupança de títulos antigos) seguem a Selic, o CDI, a taxa fixa ou o IPCA oficiais, dia útil a dia útil.
 // O valor é o "na curva" (o que o título vale se ficar até o vencimento), não o preço de venda antecipada do Tesouro.
 
 import 'dart:math' as math;

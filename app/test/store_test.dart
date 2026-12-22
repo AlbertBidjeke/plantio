@@ -38,6 +38,49 @@ void main() {
     expect(d.movs.map((m) => m.tipo), ['aplicacao', 'saldo']);
   });
 
+  test('primeiro acesso: nome, objetivo, renda e metas entram de uma vez', () async {
+    final mem = MemoryStorage();
+    final s = Store(mem, today: () => hoje);
+    await s.open();
+    // meta com prazo no passado: nada é gravado
+    await expectLater(s.create('Helena', objetivo: 'ambos', metas: [(nome: 'Velha', cents: 1000_00, prazo: '2025-01')]), throwsA(isA<StoreError>()));
+    expect(s.hasProfile, isFalse);
+    await expectLater(s.create('Helena', objetivo: 'qualquer'), throwsA(isA<StoreError>()));
+    await s.create('Helena', targetCents: 8000_00, objetivo: 'metas', metas: [
+      (nome: 'Viagem a Portugal', cents: 30000_00, prazo: '2028-09'),
+      (nome: 'Reforma', cents: 35000_00, prazo: null),
+    ]);
+    final s2 = Store(mem, today: () => hoje);
+    await s2.open();
+    final d = s2.toAppData(selic: const [], ipca: const {});
+    expect(d.pessoa.objetivo, 'metas');
+    expect(d.pessoa.rendaAlvoCents, 8000_00);
+    expect(d.metas.map((m) => m.nome), ['Viagem a Portugal', 'Reforma']);
+    // o próximo id não repete o das metas
+    final id = await s2.createTitulo(cdb({'meta_id': d.metas.first.id}), date: '2026-01-05', cents: 100_00);
+    expect(id, greaterThan(d.metas.last.id));
+    // o objetivo muda nos ajustes e passa pela cópia
+    await s2.updateMe(objetivo: 'renda');
+    final copia = await novo();
+    await copia.replaceAll(s2.exportJson());
+    expect(copia.toAppData(selic: const [], ipca: const {}).pessoa.objetivo, 'renda');
+  });
+
+  test('Tesouro Reserva rende Selic e não pede vencimento; poupança antiga continua lida', () async {
+    final s = await novo();
+    final id = await s.createTitulo({'nome': 'Tesouro Reserva', 'produto': 'tesouro_reserva', 'indexador': 'selic'}, date: '2026-06-01', cents: 5000_00);
+    final t = s.toAppData(selic: const [], ipca: const {}).titulos.firstWhere((t) => t.id == id);
+    expect(t.vencimento, isNull);
+    expect(t.tesouro, isTrue);
+    expect(t.temFgc, isFalse);
+    expect(t.isento, isFalse);
+    await expectLater(s.createTitulo({'nome': 'X', 'produto': 'tesouro_reserva', 'indexador': 'cdi', 'taxa': 100}, date: '2026-06-01', cents: 100_00),
+        throwsA(isA<StoreError>()));
+    // quem já tinha poupança (cópia antiga) não perde o registro
+    await s.createTitulo({'nome': 'Poupança', 'produto': 'poupanca', 'indexador': 'poupanca'}, date: '2026-06-01', cents: 100_00);
+    expect(s.toAppData(selic: const [], ipca: const {}).titulos.length, 2);
+  });
+
   test('confere tipo, indexador, taxa e datas', () async {
     final s = await novo();
     Future<void> falha(Map<String, Object?> t, {String date = '2026-01-05', int cents = 100}) =>

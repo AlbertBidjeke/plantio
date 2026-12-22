@@ -35,7 +35,7 @@ class _CarteiraPageState extends State<CarteiraPage> {
       final fgc = c.fgc();
       return RefreshIndicator(
         onRefresh: s.load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 110), children: [
           Text('Sua carteira', style: Theme.of(context).textTheme.headlineMedium),
           const Text('Só renda fixa, tudo num lugar só', style: TextStyle(fontSize: 17, color: P.apagado)),
           const SizedBox(height: 16),
@@ -91,7 +91,7 @@ class _CarteiraPageState extends State<CarteiraPage> {
               child: const Row(children: [
                 Mascot(size: 48),
                 SizedBox(width: 14),
-                Expanded(child: Text('Nenhum título ainda. Registre o primeiro aporte: um Tesouro, um CDB, uma LCI ou a poupança.', style: TextStyle(fontSize: 17, color: P.texto))),
+                Expanded(child: Text('Nenhum título ainda. Registre o primeiro aporte: um Tesouro, um CDB ou uma LCI.', style: TextStyle(fontSize: 17, color: P.texto))),
               ]),
             ),
           for (final t in abertos) ...[_TituloCard(s, t, liquido: _liquido), const SizedBox(height: 12)],
@@ -107,7 +107,7 @@ class _CarteiraPageState extends State<CarteiraPage> {
             const SizedBox(height: 12),
             Text('Proteção do FGC', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 4),
-            const Text('Até R\$ 250 mil por banco estão protegidos (CDB, LCI, LCA e poupança somados). O Tesouro Direto é garantido pelo governo.',
+            const Text('Até R\$ 250 mil por banco estão protegidos (CDB, LCI e LCA somados). O Tesouro Direto é garantido pelo governo.',
                 style: TextStyle(fontSize: 16, color: P.apagado)),
             const SizedBox(height: 12),
             Box(

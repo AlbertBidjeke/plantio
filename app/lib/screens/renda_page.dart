@@ -60,7 +60,7 @@ class RendaPage extends StatelessWidget {
       final infl = ipca12m(d.ipca);
       return RefreshIndicator(
         onRefresh: s.load,
-        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
+        child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 110), children: [
           Text('Renda mensal', style: Theme.of(context).textTheme.headlineMedium),
           const Text('Quanto o seu dinheiro trabalha por você', style: TextStyle(fontSize: 17, color: P.apagado)),
           const SizedBox(height: 16),
